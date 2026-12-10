@@ -42,6 +42,8 @@ Owner (`/admin`, only for ids from `ADMIN_IDS`):
 5. Products: toggle availability, hide, attach a photo, change price, description and category, delete (a product that was ever ordered is hidden instead, so order history stays readable).
 6. «Сводка за день»: orders, revenue of handed-out orders, average check.
 
+![Админка и сводка за день](docs/admin.png)
+
 ## How it is built
 
 ```text
