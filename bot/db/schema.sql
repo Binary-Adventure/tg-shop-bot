@@ -34,6 +34,10 @@ CREATE TABLE IF NOT EXISTS orders (
     customer_name TEXT    NOT NULL DEFAULT '',
     phone         TEXT    NOT NULL DEFAULT '',
     comment       TEXT    NOT NULL DEFAULT '',
+    delivery_type TEXT    NOT NULL DEFAULT 'pickup'
+                          CHECK (delivery_type IN ('pickup', 'delivery')),
+    address       TEXT    NOT NULL DEFAULT '',
+    delivery_fee_kop INTEGER NOT NULL DEFAULT 0,
     created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
     updated_at    TEXT    NOT NULL DEFAULT (datetime('now'))
 );
@@ -53,6 +57,16 @@ CREATE TABLE IF NOT EXISTS order_events (
     order_id   INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
     status     TEXT    NOT NULL,
     created_at TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- One row per cart line. user_id is the Telegram id and has no foreign key: a customer may have a cart
+-- before the first /start is stored. A deleted product takes its lines with it.
+CREATE TABLE IF NOT EXISTS cart_items (
+    user_id    INTEGER NOT NULL,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    qty        INTEGER NOT NULL CHECK (qty > 0),
+    updated_at TEXT    NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, product_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id, is_active);

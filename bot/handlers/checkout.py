@@ -9,6 +9,7 @@ from bot import cart as cart_rules
 from bot import texts
 from bot.config import Config
 from bot.db import repo
+from bot.keyboards import admin as admin_kb
 from bot.keyboards import checkout as kb
 from bot.keyboards.menu import main_menu
 from bot.money import format_price
@@ -19,11 +20,14 @@ router = Router(name="checkout")
 PHONE_DIGITS = re.compile(r"\d")
 MIN_DIGITS, MAX_DIGITS = 10, 15
 
+DELIVERY, PICKUP = "delivery", "pickup"
+
 
 class Checkout(StatesGroup):
     name = State()
     phone = State()
     comment = State()
+    address = State()
     confirm = State()
 
 
@@ -39,9 +43,9 @@ def normalise_phone(raw: str) -> str | None:
     return digits
 
 
-async def cart_lines(state, conn) -> tuple[str, int, list[dict]]:
-    """(текст корзины, сумма в копейках, позиции для записи в заказ)."""
-    cart = await cart_rules.load(state)
+def cart_lines(conn, user_id: int) -> tuple[str, int, list[dict]]:
+    """(текст корзины, сумма товаров в копейках, позиции для записи в заказ)."""
+    cart = repo.get_cart(conn, user_id)
     products = repo.get_products(conn, list(cart))
     prices = {row["id"]: row["price_kop"] for row in products}
     items = [
@@ -60,13 +64,33 @@ async def cart_lines(state, conn) -> tuple[str, int, list[dict]]:
     return body, cart_rules.total_kop(cart, prices), items
 
 
+def fee_for(config: Config, delivery_type: str) -> int:
+    return config.delivery_fee_kop if delivery_type == DELIVERY else 0
+
+
+def goods_total(items: list[dict]) -> int:
+    return sum(item["price_kop"] * item["qty"] for item in items)
+
+
+def delivery_label(delivery_type: str) -> str:
+    return texts.DELIVERY_DELIVERY if delivery_type == DELIVERY else texts.DELIVERY_PICKUP
+
+
 @router.callback_query(F.data == "checkout")
-async def ask_name(callback: CallbackQuery, state: FSMContext, conn) -> None:
-    body, total, items = await cart_lines(state, conn)
+async def ask_name(callback: CallbackQuery, state: FSMContext, conn, config: Config) -> None:
+    body, total, items = cart_lines(conn, callback.from_user.id)
     if not items:
         await callback.answer(texts.CART_EMPTY, show_alert=True)
         return
-    await state.update_data(checkout_items=items, checkout_total=total, checkout_body=body)
+    if total < config.min_order_kop:
+        await callback.answer(
+            texts.ORDER_TOO_SMALL.format(
+                minimum=format_price(config.min_order_kop), total=format_price(total)
+            ),
+            show_alert=True,
+        )
+        return
+    await state.update_data(checkout_items=items, checkout_body=body)
     await state.set_state(Checkout.name)
     await callback.message.edit_text(texts.CHECKOUT_NAME, reply_markup=kb.skip_and_cancel(skip=False))
     await callback.answer()
@@ -116,7 +140,7 @@ async def go_to_comment(message: Message, state: FSMContext, phone: str) -> None
 @router.message(Checkout.comment)
 async def take_comment(message: Message, state: FSMContext) -> None:
     await state.update_data(checkout_comment=(message.text or "").strip()[:400])
-    await show_confirm(message, state)
+    await ask_delivery(message, state)
 
 
 @router.callback_query(Checkout.phone, F.data == "checkout:skip")
@@ -128,37 +152,82 @@ async def skip_phone(callback: CallbackQuery, state: FSMContext) -> None:
 @router.callback_query(Checkout.comment, F.data == "checkout:skip")
 async def skip_comment(callback: CallbackQuery, state: FSMContext) -> None:
     await state.update_data(checkout_comment="")
-    await show_confirm(callback.message, state, answer=False)
+    await ask_delivery(callback.message, state, answer=False)
     await callback.answer()
+
+
+async def ask_delivery(message: Message, state: FSMContext, answer: bool = True) -> None:
+    await state.set_state(Checkout.address)  # the next input is either the address or the choice
+    send = message.answer if answer else message.edit_text
+    await send(texts.CHECKOUT_DELIVERY, reply_markup=kb.delivery())
+
+
+@router.callback_query(F.data == f"delivery:{PICKUP}")
+async def choose_pickup(callback: CallbackQuery, state: FSMContext, config: Config) -> None:
+    if not config.pickup_enabled:
+        await callback.answer(texts.PICKUP_DISABLED, show_alert=True)
+        return
+    await state.update_data(checkout_delivery=PICKUP, checkout_address="")
+    await show_confirm(callback.message, state, config, answer=False)
+    await callback.answer()
+
+
+@router.callback_query(F.data == f"delivery:{DELIVERY}")
+async def choose_delivery(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.update_data(checkout_delivery=DELIVERY)
+    await callback.message.edit_text(texts.CHECKOUT_ADDRESS, reply_markup=kb.cancel_only())
+    await callback.answer()
+
+
+@router.message(Checkout.address)
+async def take_address(message: Message, state: FSMContext, config: Config) -> None:
+    data = await state.get_data()
+    if data.get("checkout_delivery") != DELIVERY:
+        # typing instead of choosing: show the choice again
+        await ask_delivery(message, state)
+        return
+    address = (message.text or "").strip()
+    if len(address) < 5:
+        await message.answer(texts.CHECKOUT_ADDRESS_SHORT, reply_markup=kb.cancel_only())
+        return
+    await state.update_data(checkout_address=address[:200])
+    await show_confirm(message, state, config)
 
 
 @router.callback_query(F.data == "checkout:cancel")
-async def cancel(callback: CallbackQuery, state: FSMContext) -> None:
-    await cart_rules.clear_keep_cart(state)
+async def cancel(callback: CallbackQuery, state: FSMContext, conn) -> None:
+    await state.clear()
     await callback.message.edit_text(
-        texts.CHECKOUT_CANCELLED, reply_markup=main_menu(await cart_count(state))
+        texts.CHECKOUT_CANCELLED,
+        reply_markup=main_menu(repo.cart_count(conn, callback.from_user.id)),
     )
     await callback.answer()
 
 
-async def cart_count(state: FSMContext) -> int:
-    return cart_rules.item_count(await cart_rules.load(state))
+def confirm_text(data: dict, fee: int) -> str:
+    items = data.get("checkout_items") or []
+    goods = goods_total(items)
+    return texts.CHECKOUT_CONFIRM.format(
+        body=data.get("checkout_body", ""),
+        name=texts.esc(data.get("checkout_name", "")),
+        phone=texts.esc(data.get("checkout_phone", "")) or texts.ORDER_SKIPPED,
+        comment=texts.esc(data.get("checkout_comment", "")) or texts.ORDER_SKIPPED,
+        delivery=delivery_label(data.get("checkout_delivery", PICKUP)),
+        address=texts.esc(data.get("checkout_address", "")) or texts.ORDER_SKIPPED,
+        goods=format_price(goods),
+        fee=format_price(fee),
+        total=format_price(goods + fee),
+    )
 
 
-async def show_confirm(message: Message, state: FSMContext, answer: bool = True) -> None:
+async def show_confirm(
+    message: Message, state: FSMContext, config: Config, answer: bool = True
+) -> None:
     data = await state.get_data()
     await state.set_state(Checkout.confirm)
-    # answer=True: reply to the user's text message; False: replace the prompt the button was on
     send = message.answer if answer else message.edit_text
-    await send(
-        texts.CHECKOUT_CONFIRM.format(
-            body=data.get("checkout_body", ""),
-            name=texts.esc(data.get("checkout_name", "")),
-            phone=texts.esc(data.get("checkout_phone", "")) or texts.ORDER_SKIPPED,
-            comment=texts.esc(data.get("checkout_comment", "")) or texts.ORDER_SKIPPED,
-        ),
-        reply_markup=kb.confirm(),
-    )
+    await send(confirm_text(data, fee_for(config, data.get("checkout_delivery", PICKUP))),
+               reply_markup=kb.confirm())
 
 
 @router.callback_query(F.data == "checkout:confirm")
@@ -169,8 +238,13 @@ async def confirm(
     items = data.get("checkout_items") or []
     if not items:
         await callback.answer(texts.CART_EMPTY, show_alert=True)
-        await cart_rules.clear_keep_cart(state)
+        await state.clear()
         return
+
+    delivery_type = data.get("checkout_delivery", PICKUP)
+    address = data.get("checkout_address", "") if delivery_type == DELIVERY else ""
+    fee = fee_for(config, delivery_type)
+    goods = goods_total(items)
 
     user = callback.from_user
     repo.upsert_user(conn, user.id, user.username, user.first_name)
@@ -181,18 +255,22 @@ async def confirm(
         data.get("checkout_phone", ""),
         data.get("checkout_comment", ""),
         items,
+        delivery_type=delivery_type,
+        address=address,
+        delivery_fee_kop=fee,
     )
-    total = data.get("checkout_total", 0)
     body = data.get("checkout_body", "")
-
     await state.clear()
-    await cart_rules.save(state, {})
 
     customer = f"@{user.username}" if user.username else str(user.id)
     note = texts.ADMIN_NEW_ORDER.format(
         number=order_id,
         body=body,
-        total=format_price(total),
+        goods=format_price(goods),
+        fee=format_price(fee),
+        total=format_price(goods + fee),
+        delivery=delivery_label(delivery_type),
+        address=texts.esc(address) or texts.ORDER_SKIPPED,
         name=texts.esc(data.get("checkout_name", "")),
         phone=texts.esc(data.get("checkout_phone", "")) or texts.ORDER_SKIPPED,
         comment=texts.esc(data.get("checkout_comment", "")) or texts.ORDER_SKIPPED,
@@ -201,13 +279,19 @@ async def confirm(
     # the order is already saved: a missing or blocked admin must not break the confirmation,
     # and the admins are told before the customer's message is edited, so a failed edit cannot hide the order
     for admin_id in config.admin_ids:
-        await send_safe(bot, admin_id, note)
+        await send_safe(
+            bot, admin_id, note, reply_markup=admin_kb.order_actions(order_id, "new")
+        )
 
     await callback.message.edit_text(
         texts.ORDER_CREATED.format(
             number=order_id,
             body=body,
-            total=format_price(total),
+            goods=format_price(goods),
+            fee=format_price(fee),
+            total=format_price(goods + fee),
+            delivery=delivery_label(delivery_type),
+            address=texts.esc(address) or texts.ORDER_SKIPPED,
             phone=texts.esc(data.get("checkout_phone", "")) or texts.ORDER_SKIPPED,
         ),
         reply_markup=main_menu(0),

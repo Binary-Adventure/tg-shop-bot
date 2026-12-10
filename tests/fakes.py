@@ -25,12 +25,22 @@ class FakeContact:
         self.phone_number = phone_number
 
 
+class FakePhoto:
+    def __init__(self, file_id):
+        self.file_id = file_id
+
+
 class FakeMessage:
-    def __init__(self, text=None, contact=None, user=None):
+    """photo: what the message itself carries (an incoming photo, or the photo card a button sits on)."""
+
+    def __init__(self, text=None, contact=None, user=None, photo=None):
         self.text = text
         self.contact = contact
+        self.photo = photo
         self.from_user = user or FakeUser()
         self.answers = []
+        self.photos = []  # (file_id, caption) of every photo sent or swapped in
+        self.deleted = False
 
     async def answer(self, text, reply_markup=None, **kwargs):
         self.answers.append((text, reply_markup))
@@ -39,6 +49,19 @@ class FakeMessage:
     async def edit_text(self, text, reply_markup=None, **kwargs):
         self.answers.append((text, reply_markup))
         return self
+
+    async def answer_photo(self, photo, caption=None, reply_markup=None, **kwargs):
+        self.answers.append((caption, reply_markup))
+        self.photos.append((photo, caption))
+        return self
+
+    async def edit_media(self, media, reply_markup=None, **kwargs):
+        self.answers.append((media.caption, reply_markup))
+        self.photos.append((media.media, media.caption))
+        return self
+
+    async def delete(self):
+        self.deleted = True
 
     @property
     def last_text(self):
@@ -73,6 +96,7 @@ class FakeBot:
 
     def __init__(self, fail=None):
         self.sent = []
+        self.markups = []
         self.commands = []  # (command names, scope)
         self.fail = fail or {}
 
@@ -80,6 +104,7 @@ class FakeBot:
         if chat_id in self.fail:
             raise self.fail[chat_id]
         self.sent.append((chat_id, text))
+        self.markups.append(kwargs.get("reply_markup"))
 
     async def set_my_commands(self, commands, scope=None, **kwargs):
         chat_id = getattr(scope, "chat_id", None)

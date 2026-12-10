@@ -60,11 +60,15 @@ def test_start_survives_a_refused_command_menu(conn):
 
 
 def test_menu_shows_cart_count(conn):
-    from bot import cart
+    from bot.db import repo
+    from bot.db.demo import seed_demo_catalogue
+    from bot.db.repo import list_categories, list_products
 
+    seed_demo_catalogue(conn)
     callback = FakeCallback("menu")
     state = make_state()
-    asyncio.run(cart.save(state, {4: 2}))
-    invoke(back_to_menu, callback=callback, state=state, config=make_config())
+    product = list_products(conn, list_categories(conn)[0]["id"])[0]
+    repo.set_cart_qty(conn, callback.from_user.id, product["id"], 2)
+    invoke(back_to_menu, callback=callback, state=state, conn=conn, config=make_config())
     labels = [button.text for button in buttons(callback.message.last_markup)]
     assert "Корзина (2)" in labels

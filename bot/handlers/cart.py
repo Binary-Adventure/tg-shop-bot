@@ -1,32 +1,29 @@
 from aiogram import F, Router
-from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
 from bot import cart as cart_rules
 from bot import texts
 from bot.db import repo
 from bot.keyboards import catalog as kb
-from bot.keyboards.menu import main_menu
 from bot.money import format_price
 
 router = Router(name="cart")
 
 
-async def render(callback: CallbackQuery, state: FSMContext, conn) -> None:
-    cart = await cart_rules.load(state)
+async def render(callback: CallbackQuery, conn) -> None:
+    cart = repo.get_cart(conn, callback.from_user.id)
     products = repo.get_products(conn, list(cart))
     prices = {row["id"]: row["price_kop"] for row in products}
-    cart = {product_id: qty for product_id, qty in cart.items() if product_id in prices}
-    await cart_rules.save(state, cart)
+    titles = {row["id"]: row["title"] for row in products}
 
     if not cart:
         await callback.message.edit_text(texts.CART_EMPTY, reply_markup=kb.cart([]))
         return
 
-    lines = [{"id": row["id"], "title": row["title"]} for row in products]
+    lines = [{"id": product_id, "title": titles[product_id]} for product_id in cart]
     body = "\n".join(
         texts.CART_LINE.format(
-            title=texts.esc(next(line["title"] for line in lines if line["id"] == product_id)),
+            title=texts.esc(titles[product_id]),
             qty=qty,
             sum=format_price(prices[product_id] * qty),
         )
@@ -40,20 +37,21 @@ async def render(callback: CallbackQuery, state: FSMContext, conn) -> None:
 
 
 @router.callback_query(F.data == "cart")
-async def show_cart(callback: CallbackQuery, state: FSMContext, conn) -> None:
-    await render(callback, state, conn)
+async def show_cart(callback: CallbackQuery, conn) -> None:
+    await render(callback, conn)
     await callback.answer()
 
 
 @router.callback_query(F.data.startswith("cart:"))
-async def change_cart(callback: CallbackQuery, state: FSMContext, conn) -> None:
+async def change_cart(callback: CallbackQuery, conn) -> None:
     try:
         _, action, product_id = callback.data.split(":")
         product_id = int(product_id)
     except ValueError:
         await callback.answer()
         return
-    cart = await cart_rules.load(state)
+    user_id = callback.from_user.id
+    cart = repo.get_cart(conn, user_id)
 
     if action == "inc":
         cart_rules.add(cart, product_id)
@@ -62,6 +60,6 @@ async def change_cart(callback: CallbackQuery, state: FSMContext, conn) -> None:
     elif action == "del":
         cart_rules.remove(cart, product_id)
 
-    await cart_rules.save(state, cart)
-    await render(callback, state, conn)
+    repo.set_cart_qty(conn, user_id, product_id, cart.get(product_id, 0))
+    await render(callback, conn)
     await callback.answer()

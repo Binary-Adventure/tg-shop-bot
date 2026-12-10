@@ -108,7 +108,7 @@ def test_out_of_stock_product_cannot_be_added(conn):
     callback = FakeCallback(f"product:{product['id']}:add")
     invoke(show_product, callback=callback, state=state, conn=conn)
     assert callback.alerts == [("Нет в наличии", True)]
-    assert asyncio.run(cart.load(state)) == {}
+    assert repo.get_cart(conn, callback.from_user.id) == {}
 
 
 def test_hidden_product_leaves_the_cart_screen(conn):

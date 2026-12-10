@@ -1,35 +1,11 @@
-"""Cart rules, independent of Telegram. The cart is {product_id: qty} and lives in FSM data."""
+"""Cart rules, independent of Telegram and SQLite. A cart is {product_id: qty}; db/repo.py stores it."""
 
 MAX_QTY = 99
-
-CART_KEY = "cart"
 
 
 def add(cart: dict[int, int], product_id: int, qty: int = 1) -> dict[int, int]:
     cart[product_id] = min(MAX_QTY, cart.get(product_id, 0) + qty)
     return cart
-
-
-async def load(state) -> dict[int, int]:
-    """Read the cart from FSM data. SQLite keeps orders, not carts: a restart empties carts."""
-    data = await state.get_data()
-    return {int(product_id): qty for product_id, qty in data.get(CART_KEY, {}).items()}
-
-
-async def save(state, cart: dict[int, int]) -> None:
-    await state.update_data({CART_KEY: {str(product_id): qty for product_id, qty in cart.items()}})
-
-
-async def count(state) -> int:
-    return item_count(await load(state))
-
-
-async def clear_keep_cart(state) -> None:
-    """Drop the FSM state and flow data (checkout, admin forms) but keep the cart."""
-    cart = await load(state)
-    await state.clear()
-    if cart:
-        await save(state, cart)
 
 
 def set_qty(cart: dict[int, int], product_id: int, qty: int) -> dict[int, int]:

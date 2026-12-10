@@ -21,6 +21,22 @@ def confirm() -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
+def cancel_only() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text=texts.BTN_CANCEL, callback_data="checkout:cancel")
+    return builder.as_markup()
+
+
+def delivery(pickup: bool = True) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text=texts.BTN_DELIVERY, callback_data="delivery:delivery")
+    if pickup:
+        builder.button(text=texts.BTN_PICKUP, callback_data="delivery:pickup")
+    builder.button(text=texts.BTN_CANCEL, callback_data="checkout:cancel")
+    builder.adjust(2, 1)
+    return builder.as_markup()
+
+
 def phone_request() -> ReplyKeyboardMarkup:
     builder = ReplyKeyboardBuilder()
     builder.button(text=texts.BTN_SEND_PHONE, request_contact=True)
