@@ -14,21 +14,28 @@ def categories(categories: list) -> InlineKeyboardMarkup:
 
 
 def products(rows: list, category_id: int, page: int, per_page: int) -> InlineKeyboardMarkup:
+    """rows: every product of the category; this function cuts out the requested page."""
     builder = InlineKeyboardBuilder()
-    for row in rows:
+    page_rows = rows[page * per_page : (page + 1) * per_page]
+    for row in page_rows:
         builder.button(text=row["title"], callback_data=f"product:{row['id']}")
-    builder.adjust(2)
+    sizes = [2] * (len(page_rows) // 2) + [1] * (len(page_rows) % 2)
 
-    total_pages = max(1, -(-len(rows) // per_page)) if rows else 1
+    total_pages = max(1, -(-len(rows) // per_page))
     if total_pages > 1:
+        nav = 1
         if page > 0:
             builder.button(text="‹", callback_data=f"catalog:{category_id}:{page - 1}")
+            nav += 1
         builder.button(text=f"{page + 1}/{total_pages}", callback_data="noop")
         if page + 1 < total_pages:
             builder.button(text="›", callback_data=f"catalog:{category_id}:{page + 1}")
-        builder.adjust(2, 2, 3) if len(rows) % 2 == 0 else builder.adjust(2, 3)
+            nav += 1
+        sizes.append(nav)
 
     builder.button(text=texts.BTN_BACK_TO_CATEGORIES, callback_data="catalog")
+    sizes.append(1)
+    builder.adjust(*sizes)
     return builder.as_markup()
 
 

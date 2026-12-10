@@ -4,9 +4,11 @@ import asyncio
 import inspect
 from pathlib import Path
 
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.methods import SendMessage
 
 from bot.config import Config
 
@@ -58,12 +60,32 @@ class FakeCallback:
         self.alerts.append((text, show_alert))
 
 
+def forbidden() -> TelegramForbiddenError:
+    return TelegramForbiddenError(SendMessage(chat_id=1, text="x"), "Forbidden: bot was blocked by the user")
+
+
+def bad_request() -> TelegramBadRequest:
+    return TelegramBadRequest(SendMessage(chat_id=1, text="x"), "Bad Request: chat not found")
+
+
 class FakeBot:
-    def __init__(self):
+    """fail: {chat_id: exception} raised by send_message and by the chat-scoped set_my_commands."""
+
+    def __init__(self, fail=None):
         self.sent = []
+        self.commands = []  # (command names, scope)
+        self.fail = fail or {}
 
     async def send_message(self, chat_id, text, **kwargs):
+        if chat_id in self.fail:
+            raise self.fail[chat_id]
         self.sent.append((chat_id, text))
+
+    async def set_my_commands(self, commands, scope=None, **kwargs):
+        chat_id = getattr(scope, "chat_id", None)
+        if chat_id in self.fail:
+            raise self.fail[chat_id]
+        self.commands.append(([command.command for command in commands], scope))
 
 
 def make_state() -> FSMContext:

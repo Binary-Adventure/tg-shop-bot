@@ -14,6 +14,9 @@ from fakes import (
     FakeContact,
     FakeMessage,
     FakeUser,
+    bad_request,
+    buttons,
+    forbidden,
     invoke,
     make_config,
     make_state,
@@ -130,12 +133,78 @@ def test_my_orders_lists_own_orders_only(conn):
         fill_cart(conn, state)
 
     callback = FakeCallback("orders", user=FakeUser(7))
-    invoke(my_orders, callback=callback, conn=conn)
+    invoke(my_orders, callback=callback, state=make_state(), conn=conn)
     assert "Ваши последние заказы" in callback.message.last_text
     assert callback.message.last_text.count("№") == 1
 
 
 def test_my_orders_empty_for_new_user(conn):
     callback = FakeCallback("orders", user=FakeUser(999))
-    invoke(my_orders, callback=callback, conn=conn)
+    invoke(my_orders, callback=callback, state=make_state(), conn=conn)
     assert callback.message.last_text == "Заказов пока нет."
+
+
+def confirm_order(conn, bot, user_id=7):
+    state = make_state()
+    fill_cart(conn, state)
+    invoke(co.ask_name, callback=FakeCallback("checkout"), state=state, conn=conn)
+    invoke(co.take_name, message=FakeMessage("Милат"), state=state)
+    invoke(co.take_phone_from_text, message=FakeMessage("89123456789"), state=state)
+    invoke(co.take_comment, message=FakeMessage(""), state=state)
+    confirm = FakeCallback("checkout:confirm", message=FakeMessage(), user=FakeUser(user_id))
+    invoke(co.confirm, callback=confirm, state=state, conn=conn, config=make_config(), bot=bot)
+    return confirm
+
+
+def test_order_is_confirmed_when_every_admin_is_unreachable(conn):
+    seed_demo_catalogue(conn)
+    bot = FakeBot(fail={111: forbidden(), 222: bad_request()})
+    confirm = confirm_order(conn, bot)
+    assert repo.get_order(conn, 1) is not None
+    assert "принят" in confirm.message.last_text
+    assert bot.sent == []
+
+
+def test_one_unreachable_admin_does_not_block_the_other(conn):
+    seed_demo_catalogue(conn)
+    bot = FakeBot(fail={111: forbidden()})
+    confirm_order(conn, bot)
+    assert [chat_id for chat_id, _ in bot.sent] == [222]
+
+
+def test_user_data_is_escaped_in_the_admin_note(conn):
+    seed_demo_catalogue(conn)
+    bot = FakeBot()
+    state = make_state()
+    fill_cart(conn, state)
+    invoke(co.ask_name, callback=FakeCallback("checkout"), state=state, conn=conn)
+    invoke(co.take_name, message=FakeMessage("<b>Хакер</b>"), state=state)
+    invoke(co.take_phone_from_text, message=FakeMessage("89123456789"), state=state)
+    comment = FakeMessage("<a href='x'>y</a> & co")
+    invoke(co.take_comment, message=comment, state=state)
+    assert "<b>Хакер</b>" not in comment.last_text
+    assert "&lt;b&gt;Хакер&lt;/b&gt;" in comment.last_text
+
+    confirm = FakeCallback("checkout:confirm", message=FakeMessage(), user=FakeUser(7))
+    invoke(co.confirm, callback=confirm, state=state, conn=conn, config=make_config(), bot=bot)
+    assert all("<a href" not in text for _, text in bot.sent)
+    assert all("&lt;a href" in text for _, text in bot.sent)
+
+
+def test_phone_can_be_skipped_with_the_keyboard_button(conn):
+    state = make_state()
+    message = FakeMessage("Пропустить")
+    invoke(co.skip_phone_from_keyboard, message=message, state=state)
+    assert "Комментарий" in message.last_text
+    assert asyncio.run(state.get_data())["checkout_phone"] == ""
+
+
+def test_cancel_keeps_the_cart(conn):
+    seed_demo_catalogue(conn)
+    state = make_state()
+    fill_cart(conn, state)
+    invoke(co.ask_name, callback=FakeCallback("checkout"), state=state, conn=conn)
+    callback = FakeCallback("checkout:cancel")
+    invoke(co.cancel, callback=callback, state=state)
+    assert "Корзина (1)" in [b.text for b in buttons(callback.message.last_markup)]
+    assert "checkout_items" not in asyncio.run(state.get_data())

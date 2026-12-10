@@ -1,6 +1,8 @@
 from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
+from bot import cart as cart_rules
 from bot import texts
 from bot.db import repo
 from bot.keyboards.menu import main_menu
@@ -10,7 +12,7 @@ router = Router(name="orders")
 
 
 @router.callback_query(F.data == "orders")
-async def my_orders(callback: CallbackQuery, conn) -> None:
+async def my_orders(callback: CallbackQuery, state: FSMContext, conn) -> None:
     rows = repo.list_user_orders(conn, callback.from_user.id)
     if not rows:
         text = texts.MY_ORDERS_EMPTY
@@ -26,5 +28,5 @@ async def my_orders(callback: CallbackQuery, conn) -> None:
         )
         text = f"{texts.MY_ORDERS_TITLE}\n\n{lines}"
 
-    await callback.message.edit_text(text, reply_markup=main_menu(0), parse_mode="HTML")
+    await callback.message.edit_text(text, reply_markup=main_menu(await cart_rules.count(state)))
     await callback.answer()

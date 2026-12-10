@@ -12,6 +12,7 @@ from bot.db import repo
 from bot.keyboards import checkout as kb
 from bot.keyboards.menu import main_menu
 from bot.money import format_price
+from bot.notify import send_safe
 
 router = Router(name="checkout")
 
@@ -67,7 +68,7 @@ async def ask_name(callback: CallbackQuery, state: FSMContext, conn) -> None:
         return
     await state.update_data(checkout_items=items, checkout_total=total, checkout_body=body)
     await state.set_state(Checkout.name)
-    await callback.message.answer(texts.CHECKOUT_NAME, reply_markup=kb.skip_and_cancel(skip=False))
+    await callback.message.edit_text(texts.CHECKOUT_NAME, reply_markup=kb.skip_and_cancel(skip=False))
     await callback.answer()
 
 
@@ -87,6 +88,12 @@ async def take_phone_from_contact(message: Message, state: FSMContext) -> None:
     await save_phone(message, state, message.contact.phone_number)
 
 
+@router.message(Checkout.phone, F.text == texts.BTN_SKIP)
+async def skip_phone_from_keyboard(message: Message, state: FSMContext) -> None:
+    # the phone prompt carries a reply keyboard, so "skip" arrives as plain text, not as a callback
+    await go_to_comment(message, state, "")
+
+
 @router.message(Checkout.phone)
 async def take_phone_from_text(message: Message, state: FSMContext) -> None:
     await save_phone(message, state, message.text or "")
@@ -97,6 +104,10 @@ async def save_phone(message: Message, state: FSMContext, raw: str) -> None:
     if phone is None:
         await message.answer(texts.CHECKOUT_PHONE_BAD)
         return
+    await go_to_comment(message, state, phone)
+
+
+async def go_to_comment(message: Message, state: FSMContext, phone: str) -> None:
     await state.update_data(checkout_phone=phone)
     await state.set_state(Checkout.comment)
     await message.answer(texts.CHECKOUT_COMMENT, reply_markup=kb.skip_and_cancel())
@@ -110,9 +121,7 @@ async def take_comment(message: Message, state: FSMContext) -> None:
 
 @router.callback_query(Checkout.phone, F.data == "checkout:skip")
 async def skip_phone(callback: CallbackQuery, state: FSMContext) -> None:
-    await state.update_data(checkout_phone="")
-    await state.set_state(Checkout.comment)
-    await callback.message.answer(texts.CHECKOUT_COMMENT, reply_markup=kb.skip_and_cancel())
+    await go_to_comment(callback.message, state, "")
     await callback.answer()
 
 
@@ -125,8 +134,8 @@ async def skip_comment(callback: CallbackQuery, state: FSMContext) -> None:
 
 @router.callback_query(F.data == "checkout:cancel")
 async def cancel(callback: CallbackQuery, state: FSMContext) -> None:
-    await state.clear()
-    await callback.message.answer(
+    await cart_rules.clear_keep_cart(state)
+    await callback.message.edit_text(
         texts.CHECKOUT_CANCELLED, reply_markup=main_menu(await cart_count(state))
     )
     await callback.answer()
@@ -139,7 +148,9 @@ async def cart_count(state: FSMContext) -> int:
 async def show_confirm(message: Message, state: FSMContext, answer: bool = True) -> None:
     data = await state.get_data()
     await state.set_state(Checkout.confirm)
-    await message.answer(
+    # answer=True: reply to the user's text message; False: replace the prompt the button was on
+    send = message.answer if answer else message.edit_text
+    await send(
         texts.CHECKOUT_CONFIRM.format(
             body=data.get("checkout_body", ""),
             name=texts.esc(data.get("checkout_name", "")),
@@ -158,7 +169,7 @@ async def confirm(
     items = data.get("checkout_items") or []
     if not items:
         await callback.answer(texts.CART_EMPTY, show_alert=True)
-        await state.clear()
+        await cart_rules.clear_keep_cart(state)
         return
 
     user = callback.from_user
@@ -176,16 +187,6 @@ async def confirm(
 
     await state.clear()
     await cart_rules.save(state, {})
-    await callback.message.answer(
-        texts.ORDER_CREATED.format(
-            number=order_id,
-            body=body,
-            total=format_price(total),
-            phone=texts.esc(data.get("checkout_phone", "")) or texts.ORDER_SKIPPED,
-        ),
-        reply_markup=main_menu(0),
-    )
-    await callback.answer()
 
     customer = f"@{user.username}" if user.username else str(user.id)
     note = texts.ADMIN_NEW_ORDER.format(
@@ -197,5 +198,18 @@ async def confirm(
         comment=texts.esc(data.get("checkout_comment", "")) or texts.ORDER_SKIPPED,
         customer=texts.esc(customer),
     )
+    # the order is already saved: a missing or blocked admin must not break the confirmation,
+    # and the admins are told before the customer's message is edited, so a failed edit cannot hide the order
     for admin_id in config.admin_ids:
-        await bot.send_message(admin_id, note)
+        await send_safe(bot, admin_id, note)
+
+    await callback.message.edit_text(
+        texts.ORDER_CREATED.format(
+            number=order_id,
+            body=body,
+            total=format_price(total),
+            phone=texts.esc(data.get("checkout_phone", "")) or texts.ORDER_SKIPPED,
+        ),
+        reply_markup=main_menu(0),
+    )
+    await callback.answer()

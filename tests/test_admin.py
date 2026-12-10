@@ -11,6 +11,7 @@ from fakes import (
     FakeMessage,
     FakeUser,
     buttons,
+    forbidden,
     invoke,
     make_state,
 )
@@ -137,6 +138,72 @@ def test_add_product_rejects_a_bad_price(conn):
     message = FakeMessage("дорого", user=FakeUser(111))
     invoke(ad.add_price, message=message, state=state, conn=conn)
     assert "Не понял цену" in message.last_text
+
+
+def test_status_notification_to_a_blocked_customer_does_not_crash(conn):
+    seed_demo_catalogue(conn)
+    order_id, _ = make_order(conn)
+    callback = FakeCallback(f"admin:set:{order_id}:accepted", user=FakeUser(111))
+    invoke(ad.change_status, callback=callback, conn=conn, bot=FakeBot(fail={7: forbidden()}))
+    assert repo.get_order(conn, order_id)["status"] == "accepted"
+    assert callback.alerts[-1] == ("Статус: принят", False)
+
+
+def test_stale_status_button_does_not_roll_the_order_back(conn):
+    seed_demo_catalogue(conn)
+    order_id, _ = make_order(conn)
+    repo.set_status(conn, order_id, "done")
+    bot = FakeBot()
+    callback = FakeCallback(f"admin:set:{order_id}:accepted", user=FakeUser(111))
+    invoke(ad.change_status, callback=callback, conn=conn, bot=bot)
+    assert repo.get_order(conn, order_id)["status"] == "done"
+    assert bot.sent == []
+
+
+def test_missing_order_alerts_instead_of_crashing(conn):
+    callback = FakeCallback("admin:set:999:accepted", user=FakeUser(111))
+    invoke(ad.change_status, callback=callback, conn=conn, bot=FakeBot())
+    assert callback.alerts == [("Заказ не найден", True)]
+
+
+def test_order_card_escapes_customer_data(conn):
+    seed_demo_catalogue(conn)
+    repo.upsert_user(conn, 7, "milat", "Милат")
+    product = list_products(conn, list_categories(conn)[0]["id"])[0]
+    order_id = repo.create_order(
+        conn, 7, "<i>Имя</i>", "+7", "a & b",
+        [{"id": product["id"], "title": product["title"], "price_kop": 100, "qty": 1}],
+    )
+    card = FakeCallback(f"admin:order:{order_id}", user=FakeUser(111))
+    invoke(ad.show_order, callback=card, conn=conn)
+    assert "<i>" not in card.message.last_text
+    assert "&lt;i&gt;Имя&lt;/i&gt;" in card.message.last_text
+    assert "a &amp; b" in card.message.last_text
+
+
+def test_non_admin_gets_a_refusal_not_silence():
+    message = FakeMessage("/admin", user=FakeUser(555))
+    invoke(ad.admin_denied, message=message)
+    assert message.last_text == "Это служебный раздел."
+
+    callback = FakeCallback("admin:queue", user=FakeUser(555))
+    invoke(ad.admin_denied_callback, callback=callback)
+    assert callback.alerts == [("Это служебный раздел.", True)]
+
+
+def test_add_category_with_lost_form_data_does_not_crash(conn):
+    seed_demo_catalogue(conn)
+    category_id = list_categories(conn)[0]["id"]
+    pick = FakeCallback(f"admin:cat:{category_id}", user=FakeUser(111))
+    invoke(ad.add_category, callback=pick, state=make_state(), conn=conn)
+    assert pick.alerts and pick.alerts[0][1] is True
+
+
+def test_admin_router_comes_before_checkout():
+    from bot.handlers import routers
+
+    names = [router.name for router in routers]
+    assert names.index("admin") < names.index("checkout")
 
 
 def test_catalog_ignores_deactivated_products(conn):

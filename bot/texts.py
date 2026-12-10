@@ -1,6 +1,7 @@
 """Every user-visible string. Handlers never hold Russian text inline.
 
-Texts use Telegram HTML (<b>), so anything that comes from a user or the database goes through esc().
+Texts use Telegram HTML (<b>). The Bot is created with parse_mode=HTML as default (bot/main.py create_bot),
+so handlers never pass parse_mode, and anything that comes from a user or the database goes through esc().
 """
 
 from html import escape
@@ -18,10 +19,12 @@ BTN_CHECKOUT = "Оформить заказ"
 BTN_SKIP = "Пропустить"
 BTN_CANCEL = "Отмена"
 BTN_CONFIRM = "Подтвердить"
+BTN_SEND_PHONE = "Отправить телефон"
 
 CATEGORIES_TITLE = "Категории:"
 CATEGORY_EMPTY = "В этой категории пока пусто."
 PRODUCT_GONE = "Такого товара больше нет."
+CATEGORY_GONE = "Такой категории больше нет."
 PRODUCT_CARD = (
     "<b>{title}</b>\n"
     "{description}\n\n"
@@ -93,8 +96,16 @@ ADMIN_ADD_PRICE_BAD = "Не понял цену. Нужно число, напр
 ADMIN_ADD_CATEGORY = "Категория?"
 ADMIN_ADDED = "Товар «{title}» добавлен за {price}."
 ADMIN_CANCELLED = "Добавление отменено."
+ADMIN_ADD_LOST = "Данные товара потерялись или категории нет. Начните добавление заново."
+
+ORDER_NOT_FOUND = "Заказ не найден"
 
 CUSTOMER_STATUS_CHANGED = "Заказ №{number}: {status}."
+
+ERROR_GENERIC = "Что-то пошло не так. Попробуйте ещё раз."
+
+CMD_START = "Открыть меню"
+CMD_ADMIN = "Панель администратора"
 
 
 def esc(value) -> str:

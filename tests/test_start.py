@@ -2,27 +2,61 @@
 
 from bot.handlers.start import back_to_menu, start
 
-from fakes import FakeCallback, FakeMessage, buttons, invoke, make_config, make_state
+from fakes import (
+    FakeBot,
+    FakeCallback,
+    FakeMessage,
+    FakeUser,
+    buttons,
+    forbidden,
+    invoke,
+    make_config,
+    make_state,
+)
+
+
+def run_start(message, conn, bot=None):
+    invoke(
+        start, message=message, state=make_state(), conn=conn, config=make_config(), bot=bot or FakeBot()
+    )
 
 
 def test_start_greets_with_shop_name(conn):
     message = FakeMessage()
-    invoke(start, message=message, state=make_state(), conn=conn, config=make_config())
+    run_start(message, conn)
     assert "Пиццерия" in message.last_text
 
 
 def test_start_shows_three_menu_buttons(conn):
     message = FakeMessage()
-    invoke(start, message=message, state=make_state(), conn=conn, config=make_config())
+    run_start(message, conn)
     labels = [button.callback_data for button in buttons(message.last_markup)]
     assert labels == ["catalog", "cart", "orders"]
 
 
 def test_start_remembers_the_visitor(conn):
-    message = FakeMessage(user=__import__("fakes").FakeUser(555, "vasya", "Вася"))
-    invoke(start, message=message, state=make_state(), conn=conn, config=make_config())
+    message = FakeMessage(user=FakeUser(555, "vasya", "Вася"))
+    run_start(message, conn)
     rows = conn.execute("SELECT tg_id, username FROM users WHERE tg_id = 555").fetchall()
     assert [(row["tg_id"], row["username"]) for row in rows] == [(555, "vasya")]
+
+
+def test_start_gives_an_admin_the_admin_command_menu(conn):
+    bot = FakeBot()
+    run_start(FakeMessage(user=FakeUser(111)), conn, bot)
+    assert [names for names, _ in bot.commands] == [["start", "admin"]]
+
+
+def test_start_does_not_touch_the_menu_of_a_customer(conn):
+    bot = FakeBot()
+    run_start(FakeMessage(user=FakeUser(555)), conn, bot)
+    assert bot.commands == []
+
+
+def test_start_survives_a_refused_command_menu(conn):
+    message = FakeMessage(user=FakeUser(111))
+    run_start(message, conn, FakeBot(fail={111: forbidden()}))
+    assert "Пиццерия" in message.last_text
 
 
 def test_menu_shows_cart_count(conn):

@@ -55,7 +55,7 @@ def get_products(conn: sqlite3.Connection, product_ids: list[int]) -> list[sqlit
         return []
     placeholders = ",".join("?" * len(product_ids))
     return conn.execute(
-        f"SELECT id, title, price_kop FROM products WHERE id IN ({placeholders})",
+        f"SELECT id, title, price_kop FROM products WHERE is_active = 1 AND id IN ({placeholders})",
         tuple(product_ids),
     ).fetchall()
 

@@ -2,9 +2,19 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot import texts
+from bot.money import format_price
 
 NEXT_STATUS = {"new": "accepted", "accepted": "ready", "ready": "done"}
 NEXT_LABEL = {"new": "Принять", "accepted": "Готов", "ready": "Выдан"}
+DECLINABLE = ("new", "accepted")
+
+
+def allowed_next(status: str) -> set[str]:
+    """Statuses an order in `status` may move to. Same rules as the buttons order_card() draws."""
+    allowed = {NEXT_STATUS[status]} if status in NEXT_STATUS else set()
+    if status in DECLINABLE:
+        allowed.add("declined")
+    return allowed
 
 
 def admin_menu(new_count: int) -> InlineKeyboardMarkup:
@@ -21,7 +31,7 @@ def queue(orders: list) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for order in orders:
         builder.button(
-            text=f"№{order['id']} · {order['total_kop'] // 100} ₽",
+            text=f"№{order['id']} · {format_price(order['total_kop'])}",
             callback_data=f"admin:order:{order['id']}",
         )
     builder.adjust(2)
@@ -35,7 +45,7 @@ def order_card(order_id: int, status: str) -> InlineKeyboardMarkup:
         builder.button(
             text=NEXT_LABEL[status], callback_data=f"admin:set:{order_id}:{NEXT_STATUS[status]}"
         )
-    if status in ("new", "accepted"):
+    if status in DECLINABLE:
         builder.button(text="Отказ", callback_data=f"admin:set:{order_id}:declined")
     builder.button(text=texts.BTN_BACK, callback_data="admin:queue")
     builder.adjust(2, 1)

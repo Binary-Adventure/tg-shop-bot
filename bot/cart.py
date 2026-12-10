@@ -24,6 +24,13 @@ async def count(state) -> int:
     return item_count(await load(state))
 
 
+async def clear_keep_cart(state) -> None:
+    """Drop the FSM state and flow data (checkout, admin forms) but keep the cart."""
+    cart = await load(state)
+    await state.clear()
+    if cart:
+        await save(state, cart)
+
 
 def set_qty(cart: dict[int, int], product_id: int, qty: int) -> dict[int, int]:
     """qty <= 0 removes the line; qty above MAX_QTY is clamped."""

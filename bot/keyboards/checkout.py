@@ -23,6 +23,7 @@ def confirm() -> InlineKeyboardMarkup:
 
 def phone_request() -> ReplyKeyboardMarkup:
     builder = ReplyKeyboardBuilder()
-    builder.button(text="Отправить телефон", request_contact=True)
-    builder.adjust(1)
+    builder.button(text=texts.BTN_SEND_PHONE, request_contact=True)
+    builder.button(text=texts.BTN_SKIP)
+    builder.adjust(1, 1)
     return builder.as_markup(resize_keyboard=True, one_time_keyboard=True)

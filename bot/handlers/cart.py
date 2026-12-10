@@ -36,7 +36,7 @@ async def render(callback: CallbackQuery, state: FSMContext, conn) -> None:
     text = f"{texts.CART_TITLE}\n\n{body}\n\n" + texts.CART_TOTAL.format(
         total=format_price(total), count=cart_rules.item_count(cart)
     )
-    await callback.message.edit_text(text, reply_markup=kb.cart(lines), parse_mode="HTML")
+    await callback.message.edit_text(text, reply_markup=kb.cart(lines))
 
 
 @router.callback_query(F.data == "cart")
@@ -47,9 +47,13 @@ async def show_cart(callback: CallbackQuery, state: FSMContext, conn) -> None:
 
 @router.callback_query(F.data.startswith("cart:"))
 async def change_cart(callback: CallbackQuery, state: FSMContext, conn) -> None:
-    _, action, product_id = callback.data.split(":")
+    try:
+        _, action, product_id = callback.data.split(":")
+        product_id = int(product_id)
+    except ValueError:
+        await callback.answer()
+        return
     cart = await cart_rules.load(state)
-    product_id = int(product_id)
 
     if action == "inc":
         cart_rules.add(cart, product_id)

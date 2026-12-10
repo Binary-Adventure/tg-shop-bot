@@ -2,7 +2,13 @@ import asyncio
 import logging
 
 from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
+from aiogram.types import ErrorEvent
 
+from bot import texts
+from bot.commands import set_commands
 from bot.config import Config, load_config
 from bot.db.demo import seed_demo_catalogue
 from bot.db.migrate import connect, migrate
@@ -11,10 +17,36 @@ from bot.handlers import routers
 log = logging.getLogger(__name__)
 
 
+def create_bot(token: str) -> Bot:
+    """Every text in texts.py is Telegram HTML, so HTML is the bot-wide default and handlers pass no parse_mode."""
+    return Bot(token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+
+
+async def on_error(event: ErrorEvent) -> bool:
+    """A failing handler must not leave the user with a hanging button."""
+    exc = event.exception
+    update = event.update
+    unchanged = isinstance(exc, TelegramBadRequest) and "message is not modified" in str(exc)
+    if not unchanged:
+        log.error("handler failed", exc_info=exc)
+    try:
+        if update.callback_query:
+            if unchanged:
+                await update.callback_query.answer()
+            else:
+                await update.callback_query.answer(texts.ERROR_GENERIC, show_alert=True)
+        elif update.message and not unchanged:
+            await update.message.answer(texts.ERROR_GENERIC)
+    except TelegramAPIError:
+        log.warning("could not report the error to the user")
+    return True
+
+
 def create_dispatcher(config: Config) -> Dispatcher:
     dispatcher = Dispatcher()
     for router in routers:
         dispatcher.include_router(router)
+    dispatcher.errors.register(on_error)
     dispatcher["config"] = config
     return dispatcher
 
@@ -34,10 +66,11 @@ async def run(demo: bool = False) -> None:
         seeded = seed_demo_catalogue(conn)
         log.info("demo catalogue: %s products inserted", seeded)
 
-    bot = Bot(config.bot_token)
+    bot = create_bot(config.bot_token)
     dispatcher = create_dispatcher(config)
     dispatcher["conn"] = conn
     try:
+        await set_commands(bot, config)
         await dispatcher.start_polling(bot)
     finally:
         await bot.session.close()

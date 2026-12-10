@@ -4,11 +4,13 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
+from bot import cart as cart_rules
 from bot import texts
 from bot.config import Config
 from bot.db import repo
 from bot.keyboards import admin as kb
 from bot.money import format_price
+from bot.notify import send_safe
 
 router = Router(name="admin")
 
@@ -66,16 +68,13 @@ async def render_order(message, conn, order_id: int) -> bool:
     await message.edit_text(
         order_text(order, repo.get_order_items(conn, order_id)),
         reply_markup=kb.order_card(order["id"], order["status"]),
-        parse_mode="HTML",
     )
     return True
 
 
 async def render_menu(message, conn) -> None:
     count = repo.count_orders(conn, "new")
-    await message.edit_text(
-        texts.ADMIN_MENU.format(new_count=count), reply_markup=kb.admin_menu(count), parse_mode="HTML"
-    )
+    await message.edit_text(texts.ADMIN_MENU.format(new_count=count), reply_markup=kb.admin_menu(count))
 
 
 async def render_products(message, conn) -> None:
@@ -93,16 +92,20 @@ async def render_products(message, conn) -> None:
         for row in rows
     )
     await message.edit_text(
-        f"{texts.ADMIN_PRODUCTS_TITLE}\n\n{lines}", reply_markup=kb.products(rows), parse_mode="HTML"
+        f"{texts.ADMIN_PRODUCTS_TITLE}\n\n{lines}", reply_markup=kb.products(rows)
     )
 
 
 @router.message(Command("admin"), IsAdmin())
-async def admin_menu(message: Message, conn) -> None:
+async def admin_menu(message: Message, state: FSMContext, conn) -> None:
+    await cart_rules.clear_keep_cart(state)  # leaves a half-filled "add product" form
     count = repo.count_orders(conn, "new")
-    await message.answer(
-        texts.ADMIN_MENU.format(new_count=count), reply_markup=kb.admin_menu(count), parse_mode="HTML"
-    )
+    await message.answer(texts.ADMIN_MENU.format(new_count=count), reply_markup=kb.admin_menu(count))
+
+
+@router.message(Command("admin"), ~IsAdmin())
+async def admin_denied(message: Message) -> None:
+    await message.answer(texts.ADMIN_DENIED)
 
 
 @router.callback_query(F.data == "admin", IsAdmin())
@@ -124,7 +127,7 @@ async def show_queue(callback: CallbackQuery, conn) -> None:
 @router.callback_query(F.data.startswith("admin:order:"), IsAdmin())
 async def show_order(callback: CallbackQuery, conn) -> None:
     if not await render_order(callback.message, conn, int(callback.data.split(":")[2])):
-        await callback.answer("Заказ не найден", show_alert=True)
+        await callback.answer(texts.ORDER_NOT_FOUND, show_alert=True)
         return
     await callback.answer()
 
@@ -135,11 +138,17 @@ async def change_status(callback: CallbackQuery, conn, bot: Bot) -> None:
     order_id = int(order_id)
     order = repo.get_order(conn, order_id)
     if order is None:
-        await callback.answer("Заказ не найден", show_alert=True)
+        await callback.answer(texts.ORDER_NOT_FOUND, show_alert=True)
+        return
+    if status not in kb.allowed_next(order["status"]):
+        # stale button: the order has moved on, do not roll it back or notify twice
+        await render_order(callback.message, conn, order_id)
+        await callback.answer()
         return
 
     repo.set_status(conn, order_id, status)
-    await bot.send_message(
+    await send_safe(
+        bot,
         order["user_id"],
         texts.CUSTOMER_STATUS_CHANGED.format(number=order_id, status=texts.status_label(status)),
     )
@@ -230,22 +239,30 @@ async def add_price(message: Message, state: FSMContext, conn) -> None:
 @router.callback_query(AddProduct.category, F.data.startswith("admin:cat:"), IsAdmin())
 async def add_category(callback: CallbackQuery, state: FSMContext, conn) -> None:
     data = await state.get_data()
-    await state.clear()
-    repo.create_product(
-        conn, int(callback.data.split(":")[2]), data["product_title"], data["product_price"]
-    )
+    await cart_rules.clear_keep_cart(state)
+    category = repo.get_category(conn, int(callback.data.split(":")[2]))
+    if "product_title" not in data or "product_price" not in data or category is None:
+        # form data lost (restart) or the category was removed meanwhile
+        await render_menu(callback.message, conn)
+        await callback.answer(texts.ADMIN_ADD_LOST, show_alert=True)
+        return
+    repo.create_product(conn, category["id"], data["product_title"], data["product_price"])
     await callback.message.edit_text(
         texts.ADMIN_ADDED.format(
             title=texts.esc(data["product_title"]), price=format_price(data["product_price"])
         ),
         reply_markup=kb.admin_menu(repo.count_orders(conn, "new")),
-        parse_mode="HTML",
     )
     await callback.answer()
 
 
 @router.callback_query(F.data == "admin:cancel", IsAdmin())
 async def cancel_add(callback: CallbackQuery, state: FSMContext, conn) -> None:
-    await state.clear()
+    await cart_rules.clear_keep_cart(state)
     await render_menu(callback.message, conn)
     await callback.answer(texts.ADMIN_CANCELLED)
+
+
+@router.callback_query(F.data.startswith("admin"), ~IsAdmin())
+async def admin_denied_callback(callback: CallbackQuery) -> None:
+    await callback.answer(texts.ADMIN_DENIED, show_alert=True)
