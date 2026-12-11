@@ -17,6 +17,30 @@ class Config:
     min_order_kop: int = 0
     delivery_fee_kop: int = 0
     pickup_enabled: bool = True
+    payment_methods: frozenset[str] = frozenset({"cod"})
+    payment_provider_token: str = ""
+    star_price_kop: int = 150
+    bonus_percent: int = 0
+    cart_reminder_hours: int = 0
+    webapp_url: str = ""
+    web_port: int = 8080
+    panel_secret: str = ""
+
+
+PAYMENT_METHODS = ("cod", "card", "stars")
+
+
+def parse_payment_methods(raw: str) -> frozenset[str]:
+    """'cod,card' -> {'cod','card'}. Unknown names are dropped; an empty result falls back to cash on delivery."""
+    chosen = {part.strip().lower() for part in raw.split(",")} & set(PAYMENT_METHODS)
+    return frozenset(chosen or {"cod"})
+
+
+def parse_int(raw: str, default: int, minimum: int = 0) -> int:
+    try:
+        return max(minimum, int(raw.strip()))
+    except ValueError:
+        return default
 
 
 def parse_admin_ids(raw: str) -> frozenset[int]:
@@ -44,4 +68,12 @@ def load_config() -> Config:
         min_order_kop=parse_kopecks(getenv("MIN_ORDER_KOP", "0")),
         delivery_fee_kop=parse_kopecks(getenv("DELIVERY_FEE_KOP", "0")),
         pickup_enabled=getenv("PICKUP_ENABLED", "1").strip() not in ("0", "false", "no"),
+        payment_methods=parse_payment_methods(getenv("PAYMENT_METHODS", "cod")),
+        payment_provider_token=getenv("PAYMENT_PROVIDER_TOKEN", "").strip(),
+        star_price_kop=parse_int(getenv("STAR_PRICE_KOP", "150"), 150, minimum=1),
+        bonus_percent=min(parse_int(getenv("BONUS_PERCENT", "0"), 0), 100),
+        cart_reminder_hours=parse_int(getenv("CART_REMINDER_HOURS", "0"), 0),
+        webapp_url=getenv("WEBAPP_URL", "").strip().rstrip("/"),
+        web_port=parse_int(getenv("WEB_PORT", "8080"), 8080, minimum=1),
+        panel_secret=getenv("PANEL_SECRET", "").strip(),
     )

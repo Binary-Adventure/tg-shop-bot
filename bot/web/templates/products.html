@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Товары{% endblock %}
+{% block content %}
+<h1>Товары</h1>
+<table>
+  <thead><tr><th>Товар</th><th>Категория</th><th>Цена</th><th>Наличие</th><th>Показ</th></tr></thead>
+  <tbody>
+  {% for p in rows %}
+  <tr class="{{ '' if p.is_active else 'off' }}">
+    <td>{{ p.title }}</td>
+    <td>{{ p.category }}</td>
+    <td>
+      <form method="post" action="/admin/products/{{ p.id }}" class="row">
+        <input type="hidden" name="token" value="{{ csrf }}"><input type="hidden" name="action" value="price">
+        <input type="text" name="price" value="{{ p.price_kop | plain }}" size="7" aria-label="Цена {{ p.title }}">
+        <button>Сохранить</button>
+      </form>
+    </td>
+    <td>
+      <form method="post" action="/admin/products/{{ p.id }}">
+        <input type="hidden" name="token" value="{{ csrf }}"><input type="hidden" name="action" value="stock">
+        <button>{{ 'В наличии' if p.in_stock else 'Нет в наличии' }}</button>
+      </form>
+    </td>
+    <td>
+      <form method="post" action="/admin/products/{{ p.id }}">
+        <input type="hidden" name="token" value="{{ csrf }}"><input type="hidden" name="action" value="active">
+        <button>{{ 'Скрыть' if p.is_active else 'Показать' }}</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="meta">Фото, описание и варианты товара меняются в боте: /admin → Товары.</p>
+{% endblock %}

@@ -183,7 +183,7 @@ def test_cancel_keeps_the_cart(conn):
     state, comment = to_delivery_choice(conn)
     invoke(co.take_comment, message=comment, state=state)
     callback = FakeCallback("checkout:cancel", user=FakeUser(7))
-    invoke(co.cancel, callback=callback, state=state, conn=conn)
+    invoke(co.cancel, callback=callback, state=state, conn=conn, config=make_config())
     assert "Корзина (1)" in [b.text for b in buttons(callback.message.last_markup)]
     assert "checkout_items" not in asyncio.run(state.get_data())
     assert repo.cart_count(conn, 7) == 1

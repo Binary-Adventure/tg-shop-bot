@@ -7,7 +7,7 @@ from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.types import ErrorEvent
 
-from bot import texts
+from bot import reminders, texts
 from bot.commands import set_commands
 from bot.config import Config, load_config
 from bot.db.demo import seed_demo_catalogue
@@ -51,7 +51,7 @@ def create_dispatcher(config: Config) -> Dispatcher:
     return dispatcher
 
 
-async def run(demo: bool = False) -> None:
+async def run(demo: str | None = None) -> None:
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -63,18 +63,37 @@ async def run(demo: bool = False) -> None:
     conn = connect(config.db_path)
     migrate(conn)
     if demo:
-        seeded = seed_demo_catalogue(conn)
+        seeded = seed_demo_catalogue(conn, demo, with_extras=True)
         log.info("demo catalogue: %s products inserted", seeded)
 
     bot = create_bot(config.bot_token)
     dispatcher = create_dispatcher(config)
     dispatcher["conn"] = conn
+    background = [asyncio.create_task(reminders.loop(bot, conn, config))]
+    if config.webapp_url:
+        background.append(asyncio.create_task(serve_web(conn, config, bot)))
     try:
         await set_commands(bot, config)
         await dispatcher.start_polling(bot)
     finally:
+        for task in background:
+            task.cancel()
+        await asyncio.gather(*background, return_exceptions=True)
         await bot.session.close()
         conn.close()
+
+
+async def serve_web(conn, config: Config, bot: Bot) -> None:
+    """The Mini App and the panel share the bot's event loop and its SQLite connection: one process, one writer."""
+    import uvicorn
+
+    from bot.web.app import create_app
+
+    server = uvicorn.Server(
+        uvicorn.Config(create_app(conn, config, bot), host="127.0.0.1", port=config.web_port, log_level="warning")
+    )
+    server.install_signal_handlers = lambda: None  # aiogram owns Ctrl+C
+    await server.serve()
 
 
 def main() -> None:

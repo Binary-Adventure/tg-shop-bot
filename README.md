@@ -3,109 +3,134 @@
 [![tests](https://github.com/Binary-Adventure/tg-shop-bot/actions/workflows/tests.yml/badge.svg)](https://github.com/Binary-Adventure/tg-shop-bot/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)](LICENSE)
 
-A Telegram bot that takes orders for a small shop: a catalogue with photos, a cart, checkout with delivery or pickup, and orders arriving in the owner's chat with buttons. No online payments — the bot only collects the order, the money changes hands off-platform.
+A Telegram shop you can run yourself: catalogue with options, cart, promo codes, bonuses, payment by card or Stars, a Mini App storefront, and an admin both in the chat and on the web. One process, SQLite, no subscription.
 
-I wrote it because this is the most common paid bot job: "бот для приёма заказов". It runs with a demo pizzeria out of the box, so you can try the whole flow in a minute.
+I wrote it after looking at what shop builders like Botobot and TvoyBot actually sell, and noticing that the first version of this bot only took an order. This one covers the same ground with source you can read and change. It began as a freelance order for "a bot that takes orders", so the demo is a pizzeria.
 
-![Каталог в Telegram](docs/telegram.png)
+<p align="center"><img src="docs/telegram.png" alt="Main menu of the bot" width="260"></p>
 
-102 tests, no network and no bot token needed: `python -m pytest` finishes in about 7 seconds.
+249 tests, no network and no bot token needed: `python -m pytest` takes about 22 seconds.
 
 ## Run it
 
 ```bash
 pip install -r requirements.txt
 cp .env.example .env          # PowerShell: Copy-Item .env.example .env
-# put BOT_TOKEN from @BotFather into .env, and your own id into ADMIN_IDS
-python -m bot --demo          # demo pizzeria, 12 products
+# BOT_TOKEN from @BotFather, your own telegram id in ADMIN_IDS
+python -m bot --demo          # pizzeria; `--demo shop` seeds a general shop
 python -m pytest
 ```
 
-`--demo` seeds the catalogue only if the products table is empty. Schema changes are applied on every start and are safe for an existing database: new columns are added, data stays.
+The bot long-polls, so the command does not return. Stop it with Ctrl+C. `--demo` fills the catalogue only when it is empty, and adds sizes, add-ons and a `WELCOME10` promo code. The schema is migrated on every start: new columns and tables are added, data stays.
 
-## What it does
+## What the customer gets
 
-Customer:
+- Catalogue with photos, product card, options (a required size, optional add-ons with a price surcharge), search, favorites.
+- Cart stored in SQLite, so it survives a restart. "Repeat last order" refills it, skipping what is gone.
+- Checkout: delivery or pickup, address, delivery fee, minimum order, promo code, bonuses (up to 50% of the goods), choice of payment.
+- Bonus balance, order history with statuses, a message on every status change.
 
-1. `/start` → «Каталог», «Корзина», «Мои заказы».
-2. Catalogue → category → product card with a photo, price and availability → «В корзину».
-3. Cart: quantity up and down, total, «Оформить заказ». The cart survives a restart.
-4. Checkout: name, phone (or the “send my phone” button), comment, then delivery or pickup. Delivery asks for an address and adds a fee; a minimum order can be enforced.
-5. Confirmation screen with goods, fee and total, then the order number. «Мои заказы» shows the status.
+![Checkout screen with a promo code](docs/checkout.png)
 
-Owner (`/admin`, only for ids from `ADMIN_IDS`):
+## Payment
 
-1. New orders arrive as a message with «Принять» and «Отказ» right in it.
-2. Queue with a status filter: new, accepted, ready, all.
-3. Order card: items, goods total, delivery fee, address, contact, comment.
-4. Statuses: новый → принят → готов → выдан, or отказ. The customer gets a message on every change.
-5. Products: toggle availability, hide, attach a photo, change price, description and category, delete (a product that was ever ordered is hidden instead, so order history stays readable).
-6. «Сводка за день»: orders, revenue of handed-out orders, average check.
+`PAYMENT_METHODS` takes any of `cod` (on receipt), `card` (Telegram Payments) and `stars` (Telegram Stars). Card needs `PAYMENT_PROVIDER_TOKEN`; without it the method is not offered. A Star costs `STAR_PRICE_KOP` kopecks and the total is rounded up, so the shop never undercharges.
 
-![Админка и сводка за день](docs/admin.png)
+| Situation | What happens |
+|---|---|
+| Online order not paid yet | Stored, but hidden from the admin queue, stats and notifications |
+| Nobody pays within 30 minutes | Order cancelled, bonuses and promo use returned (checked every 10 minutes while the bot runs) |
+| Telegram repeats `successful_payment` | The admins are notified once |
+| The amount or the order differs at `pre_checkout` | Charge refused |
+| Money arrives for an order that is already closed (expired, or a second invoice) | The owner gets the charge id in the chat and refunds by hand; the customer is told |
+| Double tap on "Confirm" | One order: the second tap finds the cart empty |
+| Invoice refused by Telegram | Order cancelled, bonuses and promo use returned, cart restored |
+| Promo code used up between screen and order | Nothing is written, the customer is told |
+| Total is zero after discounts | Invoice is not sent, order is taken as cash |
+
+## What the owner gets
+
+Everything below works in the chat (`/admin`, only for ids in `ADMIN_IDS`).
+
+- Order queue with status filters; accept, ready, handed out or decline straight from the new-order message. Cashback (`BONUS_PERCENT`) is credited once, when an order is handed out.
+- Products: price, description, category, photo, hide or delete (a product that was ever ordered is hidden instead). Options in one line: `Размер*: 30 см, 40 см +100` is a required pick-one group, `Добавки+: Сыр +50` is pick-many.
+- Promo codes in one line: `LETO10 10%` or `WELCOME 200 min=1000 uses=50 days=30`.
+- Broadcast to everyone who wrote to the bot, with a preview and a delivered/failed report.
+- Abandoned-cart reminder after `CART_REMINDER_HOURS`: one message per cart, never for a cart older than 48 hours.
+
+With `WEBAPP_URL` set, the same data is available on the web:
+
+- `/admin` panel: orders with status buttons, product price, stock and visibility, promo codes. Photos, descriptions, options and broadcasts stay in the chat. Login is a one-time link the bot hands to an admin (10 minutes, only its hash is stored); the session cookie is `HttpOnly` and `SameSite=Strict`, every POST carries a CSRF token.
+- Mini App storefront with a product sheet, options and a cart. Telegram's `initData` is verified with the HMAC from the Telegram docs. The order itself is placed in the chat, where delivery, promo code and payment live.
+
+![Mini App: storefront and product sheet](docs/miniapp.png)
+
+Telegram opens a Mini App only over HTTPS. For a demo any tunnel to `WEB_PORT` (8080) works. `cloudflared` could not reach its edge from my network, `ssh -R 80:127.0.0.1:8080 nokey@localhost.run` did.
 
 ## How it is built
 
+One process: the bot, the reminder loop and the web server share one event loop and one SQLite connection, so there is a single writer.
+
+<details>
+<summary>Layout</summary>
+
 ```text
 bot/
-  main.py            polling, HTML by default, schema migration, error handler
-  config.py          .env: BOT_TOKEN, ADMIN_IDS, DB_PATH, SHOP_NAME, TZ, MIN_ORDER_KOP, DELIVERY_FEE_KOP
-  commands.py        set_my_commands: /start for everybody, /admin only in admin chats
-  notify.py          send_safe: a blocked admin never breaks the order
-  screen.py          one screen in place of another, text or photo
-  cart.py            cart arithmetic, the cart itself lives in SQLite
-  money.py           kopecks -> "459,50 ₽"
-  texts.py           every user-visible string, HTML with escaping
-  db/
-    schema.sql       tables
-    migrate.py       idempotent schema + missing columns
-    repo.py          all SQL, one function per use case
-    demo.py          demo pizzeria
-  handlers/          start, catalog, cart, checkout, orders, admin
-  keyboards/         inline and reply keyboards, no text inside
+  main.py            polling, reminders, web server, error handler
+  config.py          .env parsing
+  payments.py        invoices, Stars conversion, pre_checkout guard
+  order_view.py      one place that shows an order and changes its status
+  broadcast.py       mailing, about 20 messages a second
+  reminders.py       abandoned carts
+  admin_parse.py     one-line forms: promo codes, option groups
+  db/                schema.sql, migrate.py, repo.py, options.py, promo.py, demo.py
+  handlers/          start, catalog, browse, cart, checkout, payment, orders, admin, admin_shop
+  keyboards/         inline keyboards, no text inside
+  web/               app.py (Mini App API), auth.py, panel.py, templates/, static/index.html
 tests/               fakes for Telegram objects, no network
 ```
 
-Data model:
+</details>
 
-```sql
-categories(id, title, position, is_active)
-products(id, category_id, title, price_kop, description, in_stock, quantity, is_active, photo_file_id)
-users(tg_id PK, username, first_name, phone, created_at)
-orders(id, user_id, status, total_kop, customer_name, phone, comment,
-       delivery_type, address, delivery_fee_kop, created_at, updated_at)
-order_items(id, order_id, product_id, title_snapshot, price_kop_snapshot, qty)
-order_events(id, order_id, status, created_at)
-cart_items(user_id, product_id, qty, updated_at)
-```
+Tables: `categories`, `products`, `option_groups`, `options`, `users`, `cart_items`, `favorites`, `orders`, `order_items`, `order_events`, `promo_codes`, `bonus_ledger`, `broadcasts`, `web_tokens`.
 
-Three things the schema is opinionated about:
+Four things the schema is opinionated about:
 
 - prices are integer kopecks, never floats;
-- `order_items` keeps a snapshot of the title and the price, so editing a product never rewrites the history of past orders;
-- a product that appears in `order_items` cannot be deleted, only hidden — the foreign key and the history both stay valid.
+- `order_items` keeps a snapshot of title, price and chosen options, so editing a product never rewrites past orders;
+- a product that appears in an order cannot be deleted, only hidden;
+- the bonus balance is the sum of `bonus_ledger` rows, never an updated counter.
 
 ## Configuration
 
 | Variable | Meaning |
 |---|---|
 | `BOT_TOKEN` | from @BotFather |
-| `ADMIN_IDS` | comma-separated telegram ids that see `/admin` and get order notifications |
+| `ADMIN_IDS` | comma-separated telegram ids that get `/admin` and order notifications |
 | `DB_PATH` | `data/shop.db` by default |
-| `SHOP_NAME` | shown in the greeting |
-| `TZ` | `Europe/Moscow` by default, used by the daily summary |
-| `MIN_ORDER_KOP` | minimum order in rubles, `0` disables the check |
-| `DELIVERY_FEE_KOP` | delivery fee in rubles, `0` makes delivery free |
-| `PICKUP_ENABLED` | `0` hides pickup, delivery-only shop |
+| `SHOP_NAME`, `TZ` | greeting, and the timezone of the daily summary |
+| `MIN_ORDER_KOP`, `DELIVERY_FEE_KOP` | the names say kopecks, the values are in rubles; `0` disables |
+| `PICKUP_ENABLED` | `0` hides pickup |
+| `PAYMENT_METHODS` | `cod`, `card`, `stars`, comma-separated; default `cod` |
+| `PAYMENT_PROVIDER_TOKEN` | from @BotFather > Payments; use the test one first |
+| `STAR_PRICE_KOP` | kopecks per Star, default 150 |
+| `BONUS_PERCENT` | cashback percent, `0` disables bonuses |
+| `CART_REMINDER_HOURS` | `0` disables reminders |
+| `WEBAPP_URL`, `WEB_PORT` | public HTTPS address of the web part, empty means no web part; port 8080 by default |
+| `PANEL_SECRET` | signs the panel session cookie; empty means a random key at every start, so a restart logs you out |
 
 ## Known issues
 
-- Product photos are stored as Telegram `file_id`, not as files. Losing the bot (or moving the catalogue to another bot) loses the photos.
-- One shop per bot. Two shops need two tokens.
-- Customer name, phone, address and comment are stored as plain text in SQLite. If the bot is deployed somewhere shared, the database has to be protected like any other customer data.
-- No online payment: by design, the order is a request, not a paid transaction.
-- The daily summary counts by the shop's timezone but the timestamps in SQLite are UTC; a server clock that jumps can shift a boundary order into the previous day.
-- Not tested in Docker or on Windows Server; the quick start targets a normal desktop.
+- Card and Stars payments were verified only up to the invoice: a 432-Star invoice was shown in a real chat, but nothing was ever charged. There are no fiscal receipts (54-FZ).
+- Refunds are manual: the bot reports a payment it cannot attach to an order, it does not return the money itself.
+- The Mini App was opened in Telegram Desktop only, not on a phone.
+- The web panel has no screenshot here and no photo upload.
+- Product photos are stored as Telegram `file_id`. Moving the shop to another bot loses them. The Mini App fetches them from Telegram and keeps them in an in-memory cache.
+- One shop per bot.
+- Customer name, phone, address and comment are plain text in SQLite. Protect the database like any customer data.
+- A broadcast has no unsubscribe and no queue: it runs while the process lives. Reminders also run only while the process is up.
+- `WEBAPP_URL` is read at start, changing it needs a restart. Free tunnels change address and throttle traffic: localhost.run slowed requests to seconds during the demo.
+- The daily summary counts by the shop's timezone while SQLite timestamps are UTC, so an order near midnight can land in the other day.
 
 ## License
 

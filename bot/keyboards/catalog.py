@@ -39,21 +39,52 @@ def products(rows: list, category_id: int, page: int, per_page: int) -> InlineKe
     return builder.as_markup()
 
 
-def product_card(product_id: int, category_id: int) -> InlineKeyboardMarkup:
+def product_card(product_id: int, category_id: int, favorite: bool = False) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.button(text=texts.BTN_ADD_TO_CART, callback_data=f"product:{product_id}:add")
+    builder.button(
+        text=texts.BTN_FAV_OFF if favorite else texts.BTN_FAV_ON, callback_data=f"fav:{product_id}"
+    )
     builder.button(text=texts.BTN_BACK, callback_data=f"catalog:{category_id}:0")
-    builder.adjust(1, 1)
+    builder.adjust(1, 1, 1)
+    return builder.as_markup()
+
+
+def picker(product_id: int, groups: list, selected: set[int]) -> InlineKeyboardMarkup:
+    """One button per option, rows of two per group. callback: pick:<product>:<selected ids>:<toggled id|done>."""
+    from bot.money import format_price
+
+    sel = ",".join(str(i) for i in sorted(selected))
+    builder = InlineKeyboardBuilder()
+    sizes = []
+    for group in groups:
+        for option in group["options"]:
+            mark = "✓ " if option["id"] in selected else ""
+            delta = f" +{format_price(option['price_delta_kop'])}" if option["price_delta_kop"] > 0 else ""
+            builder.button(
+                text=f"{mark}{option['title']}{delta}",
+                callback_data=f"pick:{product_id}:{sel}:{option['id']}",
+            )
+        count = len(group["options"])
+        sizes += [2] * (count // 2) + [1] * (count % 2)
+    builder.button(text=texts.BTN_PICK_DONE, callback_data=f"pick:{product_id}:{sel}:done")
+    builder.button(text=texts.BTN_BACK, callback_data=f"product:{product_id}")
+    builder.adjust(*sizes, 1, 1)
     return builder.as_markup()
 
 
 def cart(lines: list, with_checkout: bool = True) -> InlineKeyboardMarkup:
+    """lines: cart lines from bot.db.options.cart_lines. Each line is a row: minus, name and quantity, plus."""
     builder = InlineKeyboardBuilder()
     for line in lines:
-        builder.button(text=f"− {line['title']}", callback_data=f"cart:dec:{line['id']}")
-        builder.button(text=f"+ {line['title']}", callback_data=f"cart:inc:{line['id']}")
-    builder.adjust(2)
+        label = line["title"][:16] + (f" ({line['options'][:12]})" if line["options"] else "")
+        builder.button(text="−", callback_data=f"cart:dec:{line['line_id']}")
+        builder.button(text=f"{label} × {line['qty']}", callback_data="noop")
+        builder.button(text="+", callback_data=f"cart:inc:{line['line_id']}")
+    builder.adjust(3)
     if lines and with_checkout:
         builder.button(text=texts.BTN_CHECKOUT, callback_data="checkout")
     builder.button(text=texts.BTN_BACK_TO_MENU, callback_data="menu")
+    if lines and with_checkout:
+        builder.adjust(*([3] * len(lines)), 1, 1)
     return builder.as_markup()

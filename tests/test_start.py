@@ -27,11 +27,19 @@ def test_start_greets_with_shop_name(conn):
     assert "Пиццерия" in message.last_text
 
 
-def test_start_shows_three_menu_buttons(conn):
+def test_start_shows_the_menu_without_bonus_or_webapp_by_default(conn):
     message = FakeMessage()
     run_start(message, conn)
     labels = [button.callback_data for button in buttons(message.last_markup)]
-    assert labels == ["catalog", "cart", "orders"]
+    assert labels == ["catalog", "search", "favorites", "cart", "orders"]
+
+
+def test_menu_adds_the_webapp_and_bonus_buttons_when_the_shop_has_them():
+    from bot.keyboards.menu import main_menu
+
+    markup = buttons(main_menu(0, "https://shop.example", bonus=True))
+    assert markup[0].web_app.url == "https://shop.example"
+    assert markup[-1].callback_data == "bonus"
 
 
 def test_start_remembers_the_visitor(conn):

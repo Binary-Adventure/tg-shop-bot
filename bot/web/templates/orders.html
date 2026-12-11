@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Заказы{% endblock %}
+{% block content %}
+<h1>Заказы</h1>
+<div class="stats">
+  <div class="stat"><span>Сегодня заказов</span><b>{{ stats.orders }}</b></div>
+  <div class="stat"><span>Выручка по выданным</span><b>{{ stats.revenue_kop | rub }}</b></div>
+  <div class="stat"><span>Средний чек</span><b>{{ stats.average_kop | rub }}</b></div>
+</div>
+<div class="tabs">
+  {% for key in ['new', 'accepted', 'ready', 'done', 'declined'] %}
+  <a href="/admin?status={{ key }}" {% if status == key %}class="on"{% endif %}>{{ status_label(key) | capitalize }}<small>{{ counts[key] }}</small></a>
+  {% endfor %}
+  <a href="/admin?status=all" {% if status == 'all' %}class="on"{% endif %}>Все</a>
+</div>
+{% for card in cards %}
+{% set o = card.order %}
+<section class="card">
+  <h3><span>№{{ o.id }} · {{ o.created_at[:16] }}</span><span class="pill">{{ status_label(o.status) }}</span></h3>
+  <div class="lines">{% for line in card.lines %}<div>{{ line }}</div>{% endfor %}</div>
+  <div class="meta">{% for line in card.meta %}<div>{{ line }}</div>{% endfor %}</div>
+  <div class="row">
+    <b>{{ o.total_kop | rub }}</b>
+    {% for next in card.next %}
+    <form method="post" action="/admin/order/{{ o.id }}/status">
+      <input type="hidden" name="token" value="{{ csrf }}"><input type="hidden" name="status" value="{{ next }}">
+      <button class="{{ 'danger' if next == 'declined' else 'primary' }}">{{ {'accepted': 'Принять', 'ready': 'Готов', 'done': 'Выдан', 'declined': 'Отказ'}[next] }}</button>
+    </form>
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+<p class="meta">Заказов с таким статусом нет.</p>
+{% endfor %}
+{% endblock %}

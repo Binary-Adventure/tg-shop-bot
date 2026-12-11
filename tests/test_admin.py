@@ -1,4 +1,4 @@
-﻿from bot.db import repo
+from bot.db import repo
 from bot.db.demo import seed_demo_catalogue
 from bot.db.repo import list_categories, list_products
 from bot.handlers import admin as ad
@@ -13,6 +13,7 @@ from fakes import (
     buttons,
     forbidden,
     invoke,
+    make_config,
     make_state,
 )
 
@@ -69,7 +70,7 @@ def test_accept_changes_status_and_notifies_the_customer(conn):
     order_id, _ = make_order(conn)
     bot = FakeBot()
     callback = FakeCallback(f"admin:set:{order_id}:accepted", user=FakeUser(111))
-    invoke(ad.change_status, callback=callback, conn=conn, bot=bot)
+    invoke(ad.change_status, callback=callback, conn=conn, config=make_config(), bot=bot)
 
     assert repo.get_order(conn, order_id)["status"] == "accepted"
     assert bot.sent and bot.sent[0][0] == 7
@@ -84,7 +85,7 @@ def test_decline_hides_the_next_step_button(conn):
     seed_demo_catalogue(conn)
     order_id, _ = make_order(conn)
     callback = FakeCallback(f"admin:set:{order_id}:declined", user=FakeUser(111))
-    invoke(ad.change_status, callback=callback, conn=conn, bot=FakeBot())
+    invoke(ad.change_status, callback=callback, conn=conn, config=make_config(), bot=FakeBot())
     labels = [button.callback_data for button in buttons(callback.message.last_markup)]
     assert not any("admin:set" in label for label in labels)
 
@@ -144,7 +145,7 @@ def test_status_notification_to_a_blocked_customer_does_not_crash(conn):
     seed_demo_catalogue(conn)
     order_id, _ = make_order(conn)
     callback = FakeCallback(f"admin:set:{order_id}:accepted", user=FakeUser(111))
-    invoke(ad.change_status, callback=callback, conn=conn, bot=FakeBot(fail={7: forbidden()}))
+    invoke(ad.change_status, callback=callback, conn=conn, config=make_config(), bot=FakeBot(fail={7: forbidden()}))
     assert repo.get_order(conn, order_id)["status"] == "accepted"
     assert callback.alerts[-1] == ("Статус: принят", False)
 
@@ -155,14 +156,14 @@ def test_stale_status_button_does_not_roll_the_order_back(conn):
     repo.set_status(conn, order_id, "done")
     bot = FakeBot()
     callback = FakeCallback(f"admin:set:{order_id}:accepted", user=FakeUser(111))
-    invoke(ad.change_status, callback=callback, conn=conn, bot=bot)
+    invoke(ad.change_status, callback=callback, conn=conn, config=make_config(), bot=bot)
     assert repo.get_order(conn, order_id)["status"] == "done"
     assert bot.sent == []
 
 
 def test_missing_order_alerts_instead_of_crashing(conn):
     callback = FakeCallback("admin:set:999:accepted", user=FakeUser(111))
-    invoke(ad.change_status, callback=callback, conn=conn, bot=FakeBot())
+    invoke(ad.change_status, callback=callback, conn=conn, config=make_config(), bot=FakeBot())
     assert callback.alerts == [("Заказ не найден", True)]
 
 

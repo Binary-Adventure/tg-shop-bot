@@ -38,3 +38,27 @@ def test_hidden_product_does_not_show_up(conn):
     conn.commit()
     visible = [row["title"] for row in list_products(conn, category_id)]
     assert DEMO_CATALOGUE["Пицца"][0][0] not in visible
+
+
+def test_pizza_preset_has_sizes_addons_and_a_welcome_promo(conn):
+    from bot.db import options, promo
+
+    seed_demo_catalogue(conn, with_extras=True)
+    pepperoni = conn.execute("SELECT id FROM products WHERE title = 'Пепперони'").fetchone()["id"]
+    groups = options.list_groups(conn, pepperoni)
+    assert [(g["title"], g["kind"], g["required"]) for g in groups] == [("Размер", "single", 1), ("Добавки", "multi", 0)]
+    assert promo.check_promo(conn, "welcome10", 10000)[0] == 1000
+
+
+def test_shop_preset_is_a_different_catalogue(conn):
+    assert seed_demo_catalogue(conn, "shop", with_extras=True) == 8
+    assert [g["title"] for g in __import__("bot.db.options", fromlist=["x"]).list_groups(conn, 4)] == ["Размер", "Добавки"]
+    assert "Круассан с миндалём" in [r["title"] for r in conn.execute("SELECT title FROM products")]
+
+
+def test_unknown_preset_is_refused_and_nothing_is_seeded(conn):
+    import pytest
+
+    with pytest.raises(ValueError):
+        seed_demo_catalogue(conn, "casino")
+    assert conn.execute("SELECT count(*) FROM products").fetchone()[0] == 0

@@ -4,11 +4,12 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot import screen, texts
+from bot import order_view, screen, texts
 from bot.config import Config
+from bot.db import promo as promo_repo
 from bot.db import repo
 from bot.keyboards import admin as kb
-from bot.money import format_price
+from bot.money import format_price, parse_rubles
 from bot.notify import send_safe
 
 router = Router(name="admin")
@@ -30,40 +31,19 @@ class EditPhoto(StatesGroup):
     photo = State()
 
 
-def parse_price(raw: str) -> int | None:
-    """'459' -> 45900, '459.5' -> 45950, '459,50' -> 45950. None if it is not a price."""
-    cleaned = raw.strip().replace(" ", "").replace(",", ".")
-    try:
-        rub, _, kop = cleaned.partition(".")
-        if len(kop) > 2:
-            return None
-        value = int(rub or 0) * 100 + int((kop or "0").ljust(2, "0"))
-    except ValueError:
-        return None
-    return value if value > 0 else None
+parse_price = parse_rubles
 
 
 def order_text(order, items) -> str:
-    body = "\n".join(
-        texts.CART_LINE.format(
-            title=texts.esc(row["title_snapshot"]),
-            qty=row["qty"],
-            sum=format_price(row["price_kop_snapshot"] * row["qty"]),
-        )
-        for row in items
-    )
     return texts.ADMIN_ORDER_CARD.format(
         number=order["id"],
         date=texts.esc(order["created_at"][:16]),
-        body=body,
-        goods=format_price(order["total_kop"] - order["delivery_fee_kop"]),
+        body=order_view.body(items),
+        goods=format_price(order_view.goods_kop(items)),
         fee=format_price(order["delivery_fee_kop"]),
+        extras=order_view.extras(order),
         total=format_price(order["total_kop"]),
-        delivery=(
-            texts.DELIVERY_DELIVERY
-            if order["delivery_type"] == "delivery"
-            else texts.DELIVERY_PICKUP
-        ),
+        delivery=order_view.delivery_label(order),
         address=texts.esc(order["address"]) or texts.ORDER_SKIPPED,
         name=texts.esc(order["customer_name"]) or texts.ORDER_SKIPPED,
         phone=texts.esc(order["phone"]) or texts.ORDER_SKIPPED,
@@ -186,25 +166,17 @@ async def show_order(callback: CallbackQuery, conn) -> None:
 
 
 @router.callback_query(F.data.startswith("admin:set:"), IsAdmin())
-async def change_status(callback: CallbackQuery, conn, bot: Bot) -> None:
+async def change_status(callback: CallbackQuery, conn, bot: Bot, config: Config) -> None:
     _, _, order_id, status = callback.data.split(":")
     order_id = int(order_id)
-    order = repo.get_order(conn, order_id)
-    if order is None:
+    if repo.get_order(conn, order_id) is None:
         await callback.answer(texts.ORDER_NOT_FOUND, show_alert=True)
         return
-    if status not in kb.allowed_next(order["status"]):
-        # stale button: the order has moved on, do not roll it back or notify twice
+    # a stale button (the order has moved on) is refused by apply_status: no rollback, no second message
+    if not await order_view.apply_status(bot, conn, config, order_id, status):
         await render_order(callback.message, conn, order_id)
         await callback.answer()
         return
-
-    repo.set_status(conn, order_id, status)
-    await send_safe(
-        bot,
-        order["user_id"],
-        texts.CUSTOMER_STATUS_CHANGED.format(number=order_id, status=texts.status_label(status)),
-    )
     await render_order(callback.message, conn, order_id)
     await callback.answer(f"Статус: {texts.status_label(status)}")
 

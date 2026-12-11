@@ -7,7 +7,7 @@ from bot import texts
 from bot.commands import set_admin_commands
 from bot.config import Config
 from bot.db import repo
-from bot.keyboards.menu import main_menu
+from bot.keyboards.menu import main_menu, menu_for
 
 router = Router(name="start")
 
@@ -26,7 +26,7 @@ async def start(message: Message, state: FSMContext, conn, config: Config, bot: 
             await set_admin_commands(bot, user.id)
     await message.answer(
         texts.MAIN_MENU.format(shop=texts.esc(config.shop_name)),
-        reply_markup=main_menu(count),
+        reply_markup=main_menu(count, config.webapp_url, config.bonus_percent > 0),
     )
 
 
@@ -34,7 +34,7 @@ async def start(message: Message, state: FSMContext, conn, config: Config, bot: 
 async def back_to_menu(callback: CallbackQuery, conn, config: Config) -> None:
     await callback.message.edit_text(
         texts.MAIN_MENU.format(shop=texts.esc(config.shop_name)),
-        reply_markup=main_menu(repo.cart_count(conn, callback.from_user.id)),
+        reply_markup=menu_for(conn, config, callback.from_user.id),
     )
     await callback.answer()
 

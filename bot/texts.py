@@ -39,6 +39,60 @@ IN_STOCK = "В наличии"
 OUT_OF_STOCK = "Нет в наличии"
 
 PRODUCT_ADDED = "Добавлено: {title}"
+CART_REMINDER = "«{shop}»: в корзине осталось {count} шт. на {total}. Заказ можно оформить в пару нажатий."
+BTN_WEBAPP = "Открыть магазин"
+BTN_SEARCH = "Поиск"
+BTN_FAVORITES = "Избранное"
+BTN_BONUS = "Бонусы"
+BTN_REPEAT = "Повторить заказ"
+SEARCH_ASK = "Что ищем? Напишите часть названия, например «пепп»."
+SEARCH_EMPTY = "Ничего не нашлось по запросу «{query}»."
+SEARCH_TITLE = "Нашлось по запросу «{query}»:"
+FAVORITES_TITLE = "Избранное:"
+FAVORITES_EMPTY = "В избранном пока пусто. Нажмите «☆ В избранное» на карточке товара."
+BONUS_TITLE = "<b>Бонусы</b>\nБаланс: <b>{balance}</b>\nЗа каждый выданный заказ возвращаем {percent}% от суммы товаров. Списать можно до 50% следующего заказа."
+REPEAT_DONE = "Добавлено в корзину: {count} поз. Что-то из прошлого заказа уже недоступно: {skipped} поз."
+REPEAT_NOTHING = "Из прошлого заказа сейчас ничего нельзя заказать."
+REPEAT_NO_ORDERS = "Заказов пока нет, повторять нечего."
+BONUS_ACCRUED = "Начислено бонусов: {bonus}. Баланс: {balance}."
+BTN_FAV_ON = "☆ В избранное"
+BTN_FAV_OFF = "★ В избранном"
+BTN_PICK_DONE = "Добавить в корзину"
+PICK_TITLE = "<b>{title}</b>\n\n{groups}\n\nИтого за штуку: <b>{price}</b>"
+PICK_GROUP = "{title}: {chosen}"
+PICK_NOTHING = "не выбрано"
+PICK_NOTHING_REQUIRED = "выберите"
+PICK_INVALID = "Выберите обязательные варианты."
+PICK_OPTION_GONE = "Этого варианта больше нет."
+PAY_LABELS = {"cod": "при получении", "card": "картой онлайн", "stars": "Telegram Stars"}
+PAY_BUTTONS = {"cod": "Оплата при получении", "card": "Картой онлайн", "stars": "Telegram Stars"}
+BTN_PROMO = "Промокод"
+BTN_PROMO_OFF = "Убрать промокод {code}"
+BTN_BONUS_ON = "Списать бонусы"
+BTN_BONUS_OFF = "Бонусы списаны ✓"
+PROMO_ASK = "Введите промокод."
+PROMO_ERRORS = {
+    "unknown": "Такого промокода нет.",
+    "inactive": "Промокод отключён.",
+    "expired": "Срок промокода истёк.",
+    "used_up": "Промокод уже использован.",
+    "too_small": "Для этого промокода сумма заказа слишком мала.",
+}
+BONUS_NONE = "Списывать пока нечего."
+PAY_NOT_CONFIGURED = "Оплата картой пока не настроена. Выберите другой способ."
+PAY_FAILED = "Не удалось выставить счёт. Заказ не создан, попробуйте ещё раз."
+PAY_WAITING = "Заказ <b>№{number}</b> создан. Оплатите счёт ниже, после оплаты заказ уйдёт в работу."
+PAY_DONE = "Оплата получена. Заказ <b>№{number}</b> принят."
+PAY_REFUSED = "Заказ уже недоступен для оплаты."
+PAY_LATE_BUYER = "Оплата по заказу №{number} получена, но заказ уже закрыт. Мы вернём деньги, магазин свяжется с вами."
+PAY_LATE_ADMIN = (
+    "<b>Оплата без открытого заказа №{number}</b>\n"
+    "Сумма: {amount} ({currency}, для RUB в копейках)\n"
+    "Charge id: <code>{charge}</code>\n"
+    "Деньги списаны, вернуть их нужно вручную."
+)
+FAV_ADDED = "Добавлено в избранное"
+FAV_REMOVED = "Убрано из избранного"
 
 CART_TITLE = "Корзина"
 CART_EMPTY = "Корзина пуста."
@@ -54,7 +108,7 @@ CHECKOUT_CONFIRM = (
     "<b>Проверьте заказ</b>\n\n{body}\n\n"
     "Имя: {name}\nТелефон: {phone}\nКомментарий: {comment}\n\n"
     "Способ: {delivery}\nАдрес: {address}\n"
-    "Товары: {goods}\nДоставка: {fee}\nИтого: <b>{total}</b>"
+    "Товары: {goods}\nДоставка: {fee}{extras}\nИтого: <b>{total}</b>"
 )
 DELIVERY_PICKUP = "самовывоз"
 DELIVERY_DELIVERY = "доставка"
@@ -67,7 +121,7 @@ CHECKOUT_CANCELLED = "Оформление отменено."
 
 ORDER_CREATED = (
     "Заказ <b>№{number}</b> принят.\n\n{body}\n\n"
-    "Товары: {goods}\nДоставка: {fee}\nИтого: <b>{total}</b>\n"
+    "Товары: {goods}\nДоставка: {fee}{extras}\nИтого: <b>{total}</b>\n"
     "Способ: {delivery}\nАдрес: {address}\n"
     "Мы свяжемся по телефону {phone}."
 )
@@ -75,7 +129,7 @@ ORDER_SKIPPED = "—"
 
 ADMIN_NEW_ORDER = (
     "<b>Новый заказ №{number}</b>\n\n{body}\n\n"
-    "Товары: {goods}\nДоставка: {fee}\nИтого: <b>{total}</b>\n"
+    "Товары: {goods}\nДоставка: {fee}{extras}\nИтого: <b>{total}</b>\n"
     "Способ: {delivery}\nАдрес: {address}\n"
     "Имя: {name}\nТелефон: {phone}\nКомментарий: {comment}\n"
     "Клиент: {customer}"
@@ -102,7 +156,7 @@ ADMIN_QUEUE_TITLE = "Заказы:"
 ADMIN_QUEUE_EMPTY = "Заказов с таким статусом нет."
 ADMIN_ORDER_CARD = (
     "<b>Заказ №{number}</b> · {date}\n\n{body}\n\n"
-    "Товары: {goods}\nДоставка: {fee}\nИтого: <b>{total}</b>\n"
+    "Товары: {goods}\nДоставка: {fee}{extras}\nИтого: <b>{total}</b>\n"
     "Способ: {delivery}\nАдрес: {address}\n"
     "Имя: {name}\nТелефон: {phone}\nКомментарий: {comment}\n"
     "Статус: {status}"
@@ -146,6 +200,44 @@ ADMIN_PHOTO_ASK = "Пришлите фото товара «{title}» одним
 ADMIN_PHOTO_BAD = "Нужно фото. Пришлите картинку или отмените."
 ADMIN_ADD_LOST = "Данные товара потерялись или категории нет. Начните добавление заново."
 
+BTN_ADMIN_PROMOS = "Промокоды"
+BTN_ADMIN_CAST = "Рассылка"
+BTN_ADMIN_WEB = "Веб-панель"
+BTN_ADMIN_OPTIONS = "Варианты"
+BTN_PROMO_NEW = "Новый промокод"
+BTN_CAST_SEND = "Отправить {count}"
+BTN_OPTIONS_CLEAR = "Убрать все варианты"
+BTN_PROMO_TOGGLE = "{mark} {code}"
+ADMIN_PROMOS_TITLE = "<b>Промокоды</b>\n\n{lines}"
+ADMIN_PROMOS_EMPTY = "Промокодов пока нет."
+ADMIN_PROMO_LINE = "{code} · {value} · использован {used}{limit}{state}"
+ADMIN_PROMO_ASK = (
+    "Новый промокод одной строкой:\n"
+    "<code>ЛЕТО10 10%</code> скидка 10%\n"
+    "<code>WELCOME 200 min=1000 uses=50 days=30</code> 200 ₽, от 1000 ₽, 50 раз, 30 дней"
+)
+ADMIN_PROMO_BAD = "Не понял. Нужно: КОД (3-20 букв и цифр), скидка (10% или сумма в рублях), затем по желанию min= uses= days=."
+ADMIN_PROMO_EXISTS = "Такой промокод уже есть."
+ADMIN_PROMO_SAVED = "Промокод {code} создан."
+ADMIN_CAST_ASK = "Пришлите текст рассылки или фото с подписью. Её получат все, кто писал боту."
+ADMIN_CAST_BAD = "Нужен текст или фото с подписью."
+ADMIN_CAST_PREVIEW = "Так увидят клиенты:\n\n{text}\n\nПолучателей: {count}."
+ADMIN_CAST_STARTED = "Рассылка пошла. Сообщу, когда закончится."
+ADMIN_CAST_DONE = "Рассылка завершена. Доставлено: {sent}, не дошло: {failed}."
+ADMIN_CAST_LOST = "Текст рассылки потерялся, начните заново."
+ADMIN_OPTIONS_TITLE = "<b>Варианты: {title}</b>\n\n{groups}"
+ADMIN_OPTIONS_NONE = "Вариантов нет."
+ADMIN_OPTIONS_ASK = (
+    "Одна группа одной строкой:\n"
+    "<code>Размер*: 30 см, 40 см +100, 50 см +200</code> звёздочка: обязательный выбор одного\n"
+    "<code>Добавки+: Сыр +50, Бекон +80</code> плюс: можно выбрать несколько\n"
+    "Цифры после «+» это рубли к цене товара."
+)
+ADMIN_OPTIONS_BAD = "Не понял. Формат: Название*: вариант, вариант +цена"
+ADMIN_OPTIONS_SAVED = "Группа «{title}» добавлена."
+ADMIN_OPTIONS_CLEARED = "Варианты убраны."
+ADMIN_WEB_OFF = "Веб-панель выключена: задайте WEBAPP_URL в .env."
+ADMIN_WEB_LINK = "Одноразовая ссылка на панель, действует 10 минут:\n{url}"
 ORDER_NOT_FOUND = "Заказ не найден"
 
 CUSTOMER_STATUS_CHANGED = "Заказ №{number}: {status}."
@@ -158,6 +250,25 @@ CMD_ADMIN = "Панель администратора"
 
 def esc(value) -> str:
     return escape(str(value), quote=False)
+
+
+def order_extras(discount_kop: int, promo_code: str | None, bonus_kop: int, payment: str) -> str:
+    """Lines between the delivery fee and the total. Starts with a newline, so it glues onto '{fee}'."""
+    from bot.money import format_price
+
+    lines = []
+    if discount_kop:
+        code = f" ({esc(promo_code)})" if promo_code else ""
+        lines.append(f"Скидка{code}: −{format_price(discount_kop)}")
+    if bonus_kop:
+        lines.append(f"Бонусы: −{format_price(bonus_kop)}")
+    lines.append(f"Оплата: {PAY_LABELS.get(payment, payment)}")
+    return "".join(f"\n{line}" for line in lines)
+
+
+def line_title(title: str, chosen: str = "") -> str:
+    """'Пепперони (40 см, Сыр)', escaped: the form of a cart or order line."""
+    return f"{esc(title)} ({esc(chosen)})" if chosen else esc(title)
 
 
 def status_label(status: str) -> str:

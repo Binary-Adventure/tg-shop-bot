@@ -24,14 +24,53 @@ def allowed_next(status: str) -> set[str]:
     return allowed
 
 
-def admin_menu(new_count: int) -> InlineKeyboardMarkup:
+def admin_menu(new_count: int, web: bool = True) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     queue = texts.BTN_ADMIN_QUEUE if not new_count else f"{texts.BTN_ADMIN_QUEUE} ({new_count})"
     builder.button(text=queue, callback_data="admin:queue")
     builder.button(text=texts.BTN_ADMIN_PRODUCTS, callback_data="admin:products")
     builder.button(text=texts.BTN_ADMIN_STATS, callback_data="admin:stats")
+    builder.button(text=texts.BTN_ADMIN_PROMOS, callback_data="admin:promos")
+    builder.button(text=texts.BTN_ADMIN_CAST, callback_data="admin:cast")
+    sizes = [2, 1, 2]
+    if web:
+        builder.button(text=texts.BTN_ADMIN_WEB, callback_data="admin:web")
+        sizes.append(1)
     builder.button(text=texts.BTN_BACK_TO_MENU, callback_data="menu")
-    builder.adjust(2, 1, 1)
+    builder.adjust(*sizes, 1)
+    return builder.as_markup()
+
+
+def promos(rows: list) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for row in rows:
+        mark = "✓" if row["is_active"] else "✕"
+        builder.button(
+            text=texts.BTN_PROMO_TOGGLE.format(mark=mark, code=row["code"]),
+            callback_data=f"admin:promotog:{row['code']}",
+        )
+    builder.adjust(2)
+    builder.button(text=texts.BTN_PROMO_NEW, callback_data="admin:promonew")
+    builder.button(text=texts.BTN_BACK, callback_data="admin")
+    builder.adjust(*([2] * (len(rows) // 2) + [1] * (len(rows) % 2)), 1, 1)
+    return builder.as_markup()
+
+
+def cast_confirm(count: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text=texts.BTN_CAST_SEND.format(count=count), callback_data="admin:castgo")
+    builder.button(text=texts.BTN_CANCEL, callback_data="admin:cancel")
+    builder.adjust(1, 1)
+    return builder.as_markup()
+
+
+def options_menu(product_id: int, has_groups: bool) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="Добавить группу", callback_data=f"admin:optadd:{product_id}")
+    if has_groups:
+        builder.button(text=texts.BTN_OPTIONS_CLEAR, callback_data=f"admin:optclear:{product_id}")
+    builder.button(text=texts.BTN_BACK, callback_data=f"admin:product:{product_id}")
+    builder.adjust(1)
     return builder.as_markup()
 
 
@@ -109,12 +148,13 @@ def product_card(product_id: int, in_stock: bool, is_active: bool) -> InlineKeyb
         callback_data=f"admin:hide:{product_id}",
     )
     builder.button(text=texts.BTN_ADMIN_PHOTO, callback_data=f"admin:photo:{product_id}")
+    builder.button(text=texts.BTN_ADMIN_OPTIONS, callback_data=f"admin:opts:{product_id}")
     builder.button(text=texts.BTN_ADMIN_PRICE, callback_data=f"admin:price:{product_id}")
     builder.button(text=texts.BTN_ADMIN_DESCRIPTION, callback_data=f"admin:desc:{product_id}")
     builder.button(text=texts.BTN_ADMIN_CATEGORY, callback_data=f"admin:move:{product_id}")
     builder.button(text=texts.BTN_ADMIN_DELETE, callback_data=f"admin:del:{product_id}")
     builder.button(text=texts.BTN_BACK, callback_data="admin:products")
-    builder.adjust(2, 1, 2, 2, 1, 1)
+    builder.adjust(2, 2, 2, 2, 1)
     return builder.as_markup()
 
 

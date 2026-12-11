@@ -58,6 +58,7 @@ def test_card_with_photo_is_sent_as_photo_with_the_same_buttons(conn):
     assert "Фото-пицца" in message.photos[-1][1] and "500 ₽" in message.photos[-1][1]
     assert [b.callback_data for b in buttons(message.last_markup)] == [
         f"product:{product_id}:add",
+        f"fav:{product_id}",
         f"catalog:{category_id}:0",
     ]
     assert message.deleted is True  # the text screen the button sat on is replaced
